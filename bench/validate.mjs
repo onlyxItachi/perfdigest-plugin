@@ -170,7 +170,7 @@ for (const file of files) {
                   : kind === 'source-trace'
                     ? `source-trace, ${(doc.cells ?? doc.reconciledCells ?? []).length} cells`
                     : kind === 'hpc-eval-contract'
-                      ? `hpc-eval-contract, ${doc.criteriaBudget.confirmedTasks} confirmed + ${doc.criteriaBudget.unselectedTasks} unselected (${doc.criteriaBudget.groundedCriteria} grounded + ${doc.criteriaBudget.reservedCriteria} reserved = ${doc.criteriaBudget.totalCriteria} criteria)`
+                      ? `hpc-eval-contract, ${doc.criteriaBudget.confirmedTasks} confirmed tasks (${doc.criteriaBudget.totalRawCriteria} raw criteria, normalized ${doc.criteriaBudget.normalizedScoreRange.min}-${doc.criteriaBudget.normalizedScoreRange.max})`
                       : `result, ${doc.cells.length} cells`;
     console.log(`ok   ${file} (${summary})`);
   }

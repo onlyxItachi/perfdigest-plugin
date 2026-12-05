@@ -21,6 +21,7 @@ interface HarnessModule {
   PRIMARY_ARMS: readonly string[];
   DELIVERY_STRATEGIES: readonly string[];
   EVIDENCE_DELIVERY_VOCABULARY: Record<string, string>;
+  NORMALIZED_SCORE_SCALE: string;
   validateHpcContractDocument: (doc: unknown) => { valid: boolean; problems: string[] };
   loadAndValidateHpcContract: (
     contractPath?: string,
@@ -48,6 +49,7 @@ interface HarnessModule {
     studyId: string;
     evaluationMode: string;
     contractTotalCriteria: number;
+    normalizedScoreScale: string;
     applicableCriteriaCount: number;
     gradedCriteriaCount: number;
     pendingBlindJudgeCount: number;
@@ -70,13 +72,15 @@ interface HarnessModule {
     ok: boolean;
     violations: string[];
     confirmedStudyIds: string[];
-    skippedUnselectedStudyIds: string[];
   }>;
   runHpcEvaluation: (options?: Record<string, unknown>) => Promise<{
     mode: string;
     runId: string;
     confirmedStudyIds: string[];
-    skippedUnselectedStudyIds: string[];
+    totalRawCriteria: number;
+    confirmedCriteriaCount: number;
+    normalizedScoreRange: { min: number; max: number };
+    normalizedScoreScale: string;
     receiptRelPath: string;
     cellsCsvRef: string;
     summaryCsvRef: string;
@@ -105,7 +109,7 @@ const LOCAL_PATH_PATTERNS = [
   /\/tmp\/[a-zA-Z0-9._-]+/,
 ];
 
-test('HPC evaluation contract enforces 100 criteria (75 grounded + 25 reserved), 5x5 taxonomy, arms, canonical delivery vocabulary, and symmetric modes', async () => {
+test('HPC evaluation contract enforces 75 raw criteria across 3 confirmed tasks (normalized 0-100 scale), unified Task 1 PR #111 + PR #114, dual-mode Task 3, and resolved decision ledger', async () => {
   const harness = await loadHarness();
   const { contract } = await harness.loadAndValidateHpcContract(CONTRACT_PATH);
 
@@ -119,31 +123,33 @@ test('HPC evaluation contract enforces 100 criteria (75 grounded + 25 reserved),
   ]);
   assert.deepEqual(contract.evidenceDeliveryVocabulary, harness.EVIDENCE_DELIVERY_VOCABULARY);
 
-  const tasks = contract.tasks as Array<Record<string, unknown>>;
-  assert.equal(tasks.length, 4);
+  assert.deepEqual(contract.criteriaBudget, {
+    totalRawCriteria: 75,
+    confirmedCriteriaCount: 75,
+    criteriaPerTask: 25,
+    confirmedTasks: 3,
+    categoriesPerTask: 5,
+    criteriaPerCategory: 5,
+    normalizedScoreRange: { min: 0, max: 100 },
+    normalizedScoreScale: '0_to_100_from_75_raw_criteria',
+  });
 
-  const confirmed = tasks.filter((t) => t.status === 'confirmed');
-  const unselected = tasks.filter((t) => t.status === 'unselected');
-  assert.equal(confirmed.length, 3);
-  assert.equal(unselected.length, 1);
+  const tasks = contract.tasks as Array<Record<string, unknown>>;
+  assert.equal(tasks.length, 3);
+  assert.equal(tasks.some((t) => t.studyId === 'task_4_unselected'), false);
   assert.deepEqual(
-    confirmed.map((t) => t.studyId),
+    tasks.map((t) => t.studyId),
     ['gafime_rc3_ingestion', 'triton_xdna_106_abi', 'gafime_v041_mutual_info'],
   );
 
-  const task4 = unselected[0]!;
-  assert.equal(task4.studyId, 'task_4_unselected');
-  assert.equal(task4.slot, 4);
-  assert.equal(task4.selectedByUser, false);
-  assert.equal(task4.runnable, false);
-
   const allIds = new Set<string>();
-  let groundedCount = 0;
-  let reservedCount = 0;
+  let confirmedCriteriaCount = 0;
   let automatedTotal = 0;
   let blindJudgeTotal = 0;
 
   for (const task of tasks) {
+    assert.equal(task.status, 'confirmed');
+    assert.equal(task.selectedByUser, true);
     const criteria = task.criteria as Array<{ id: string; category: string; automated?: boolean; gradingMode?: string }>;
     assert.equal(criteria.length, 25);
     const counts: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, E: 0 };
@@ -151,44 +157,87 @@ test('HPC evaluation contract enforces 100 criteria (75 grounded + 25 reserved),
       assert.ok(!allIds.has(c.id), `duplicate criterion id ${c.id}`);
       allIds.add(c.id);
       counts[c.category] = (counts[c.category] ?? 0) + 1;
-      if (task.status === 'confirmed') {
-        if (c.automated === true) {
-          assert.equal(c.gradingMode, 'deterministic_automated');
-          automatedTotal += 1;
-        } else {
-          assert.equal(c.automated, false);
-          assert.equal(c.gradingMode, 'blind_rubric_judge');
-          blindJudgeTotal += 1;
-        }
+      if (c.automated === true) {
+        assert.equal(c.gradingMode, 'deterministic_automated');
+        automatedTotal += 1;
+      } else {
+        assert.equal(c.automated, false);
+        assert.equal(c.gradingMode, 'blind_rubric_judge');
+        blindJudgeTotal += 1;
       }
     }
     assert.deepEqual(counts, { A: 5, B: 5, C: 5, D: 5, E: 5 });
-    if (task.status === 'confirmed') groundedCount += criteria.length;
-    else reservedCount += criteria.length;
+    confirmedCriteriaCount += criteria.length;
   }
 
-  assert.equal(groundedCount, 75);
-  assert.equal(reservedCount, 25);
-  assert.equal(allIds.size, 100);
-  assert.ok(automatedTotal >= 25, 'expected substantial objective deterministic automated criteria');
-  assert.ok(blindJudgeTotal >= 40, 'expected nuanced judgment criteria honestly marked blind_rubric_judge');
+  assert.equal(confirmedCriteriaCount, 75);
+  assert.equal(allIds.size, 75);
+  assert.equal(automatedTotal, 32);
+  assert.equal(blindJudgeTotal, 43);
 
-  // Verify T3-11 does not hint reference-fix design constants in neutralMetricKeys and T2-23..25 discriminate by agent report.
-  const task2 = confirmed.find((t) => t.studyId === 'triton_xdna_106_abi')!;
-  const task3 = confirmed.find((t) => t.studyId === 'gafime_v041_mutual_info')!;
-  const t3Prompt = task3.agentPrompt as { neutralMetricKeys: string[] };
-  assert.equal(t3Prompt.neutralMetricKeys.includes('proposed_max_hist_smem_bytes'), false);
-  const t3Crit11 = (task3.criteria as Array<{ id: string; automated: boolean; gradingMode: string }>).find((c) => c.id === 'T3-11')!;
-  assert.equal(t3Crit11.automated, false);
-  assert.equal(t3Crit11.gradingMode, 'blind_rubric_judge');
+  // Task 1 unified PR #111 + PR #114 invariants.
+  const task1 = tasks.find((t) => t.studyId === 'gafime_rc3_ingestion')!;
+  const t1Repo = task1.repository as { preFixSha: string; fixSha: string };
+  assert.equal(t1Repo.preFixSha, 'c85178fe705ed71ac65d6c59203ce5dd76524239');
+  assert.equal(t1Repo.fixSha, 'ab1d9379edb30aba37611f5c21fd02c40b0365b6');
+  const t1Excludes = (task1.snapshotStrategy as { excludedLeakPaths: string[] }).excludedLeakPaths;
+  assert.ok(t1Excludes.includes('docs/core-benchmark-calibration.md'));
+  assert.ok(t1Excludes.includes('crates/gafime-py/src/acquisition.rs'));
+  const t1Prompt = task1.agentPrompt as { neutralMetricKeys: string[]; taskBrief: string };
+  assert.ok(t1Prompt.neutralMetricKeys.includes('calibration_preflight_threshold_ms'));
+  assert.equal(t1Prompt.neutralMetricKeys.includes('calibration_acceptance_threshold_ms'), false);
+  assert.equal(t1Prompt.taskBrief.toLowerCase().includes('loop-selection'), false);
+  const t1Verifiers = task1.verifiers as Array<{ id: string; command: string; description: string; checks: string[] }>;
+  const calVerifier = t1Verifiers.find((v) => v.id === 'core_calibration_headroom_tests')!;
+  assert.ok(calVerifier, 'Task 1 must declare core_calibration_headroom_tests');
+  assert.ok(
+    calVerifier.command.includes('<VERIFIER_DIR>/verify_rc3_calibration_headroom.py'),
+    'core_calibration_headroom_tests must invoke a grader-held verifier under <VERIFIER_DIR> rather than arm-owned unit tests',
+  );
+  assert.equal(calVerifier.command.includes('rustc --test'), false);
+  assert.equal(calVerifier.command.includes('pytest <ARM_WORKSPACE>'), false);
+  assert.ok(
+    calVerifier.checks.some((c) => c.includes('c85178fe') && c.toLowerCase().includes('fail')),
+    'core_calibration_headroom_tests must enforce an unpatched c85178fe negative-control failure check',
+  );
+  assert.deepEqual(task1.supportedEvaluationModes, ['read_only_diagnosis', 'autonomous_patch_and_verify']);
+  assert.deepEqual(task1.requiredEvaluationModes, ['read_only_diagnosis', 'autonomous_patch_and_verify']);
+
+  // Task 2 strictly read_only_diagnosis and T2-23..25 grade agent-reported evidence.
+  const task2 = tasks.find((t) => t.studyId === 'triton_xdna_106_abi')!;
+  assert.deepEqual(task2.supportedEvaluationModes, ['read_only_diagnosis']);
+  assert.deepEqual(task2.requiredEvaluationModes, ['read_only_diagnosis']);
   for (const cid of ['T2-23', 'T2-24', 'T2-25']) {
     const c = (task2.criteria as Array<{ id: string; automated: boolean; gradingMode: string }>).find((x) => x.id === cid)!;
     assert.equal(c.automated, false, `${cid} must grade agent-reported evidence rather than identical pristine-snapshot exits`);
     assert.equal(c.gradingMode, 'blind_rubric_judge');
   }
+
+  // Task 3 v0.4.0 -> v0.4.1 dual-mode required/supported and zero reference-fix hint in neutralMetricKeys.
+  const task3 = tasks.find((t) => t.studyId === 'gafime_v041_mutual_info')!;
+  const t3Repo = task3.repository as { preFixSha: string; fixSha: string };
+  assert.equal(t3Repo.preFixSha, 'a9a43bc4505034cb2aef64bbe4fc54f0a53b89a5');
+  assert.equal(t3Repo.fixSha, '2a4fc9114b7321201fda80abc6978777e4dc7b79');
+  assert.deepEqual(task3.supportedEvaluationModes, ['read_only_diagnosis', 'autonomous_patch_and_verify']);
+  assert.deepEqual(task3.requiredEvaluationModes, ['read_only_diagnosis', 'autonomous_patch_and_verify']);
+  const t3Prompt = task3.agentPrompt as { neutralMetricKeys: string[] };
+  assert.equal(t3Prompt.neutralMetricKeys.includes('proposed_max_hist_smem_bytes'), false);
+  const t3Crit11 = (task3.criteria as Array<{ id: string; automated: boolean; gradingMode: string }>).find((c) => c.id === 'T3-11')!;
+  assert.equal(t3Crit11.automated, false);
+  assert.equal(t3Crit11.gradingMode, 'blind_rubric_judge');
+
+  // Verify decision ledger matches user-confirmed resolutions.
+  const ledger = contract.decisionLedger as Array<{ id: string; status: string; blockingLiveRun: boolean }>;
+  const byId = new Map(ledger.map((d) => [d.id, d]));
+  assert.equal(byId.get('DEC-01')?.status, 'resolved');
+  assert.equal(byId.get('DEC-02')?.status, 'resolved');
+  assert.equal(byId.get('DEC-03')?.status, 'deferred');
+  assert.equal(byId.get('DEC-04')?.status, 'open');
+  assert.equal(byId.get('DEC-04')?.blockingLiveRun, true);
+  assert.equal(byId.get('DEC-05')?.status, 'resolved');
 });
 
-test('HPC contract rejects local paths, prompt/schema oracle leakage, hidden automated fields, no-op verifiers, and malformed operator expectations', async () => {
+test('HPC contract rejects local paths, prompt/schema oracle leakage (PR #111 & PR #114), malformed/missing tasks, hidden automated fields, no-op verifiers, and bad operator expectations', async () => {
   const harness = await loadHarness();
   const [contractText, schemaText, docText] = await Promise.all([
     readFile(CONTRACT_PATH, 'utf8'),
@@ -208,7 +257,7 @@ test('HPC contract rejects local paths, prompt/schema oracle leakage, hidden aut
 
   const baseDoc = JSON.parse(contractText) as { tasks: Array<Record<string, unknown>> };
 
-  // 1. Leakage in agentPrompt.outputSchema key/metric names must fail closed.
+  // 1a. Leakage of PR #111 symbol in agentPrompt.neutralMetricKeys must fail closed.
   const schemaLeakDoc = structuredClone(baseDoc);
   (schemaLeakDoc.tasks[0]! as { agentPrompt: { neutralMetricKeys: string[] } }).agentPrompt.neutralMetricKeys.push(
     'iter_rows_count',
@@ -216,6 +265,15 @@ test('HPC contract rejects local paths, prompt/schema oracle leakage, hidden aut
   const schemaLeakRes = harness.validateHpcContractDocument(schemaLeakDoc);
   assert.equal(schemaLeakRes.valid, false);
   assert.ok(schemaLeakRes.problems.some((p) => p.includes('oracle leakage')));
+
+  // 1b. Leakage of PR #114 fix target (220) or conceptual split ("loop-selection") in agentPrompt.taskBrief must fail closed.
+  const pr114LeakDoc = structuredClone(baseDoc);
+  (pr114LeakDoc.tasks[0]! as { agentPrompt: { taskBrief: string } }).agentPrompt.taskBrief +=
+    ' Target 220 ms for loop-selection.';
+  const pr114LeakRes = harness.validateHpcContractDocument(pr114LeakDoc);
+  assert.equal(pr114LeakRes.valid, false);
+  assert.ok(pr114LeakRes.problems.some((p) => p.includes('oracle leakage') && p.includes('220')));
+  assert.ok(pr114LeakRes.problems.some((p) => p.includes('oracle leakage') && p.includes('loop-selection')));
 
   // 2. Hidden unexposed automated oracleCheck field must fail closed.
   const hiddenFieldDoc = structuredClone(baseDoc);
@@ -225,7 +283,7 @@ test('HPC contract rejects local paths, prompt/schema oracle leakage, hidden aut
   assert.equal(hiddenFieldRes.valid, false);
   assert.ok(hiddenFieldRes.problems.some((p) => p.includes('hidden metric key')));
 
-  // 3. Per-operator superRefine must reject malformed in_range and exit_code_equals expectations.
+  // 3. Per-operator superRefine must reject malformed in_range and within_tolerance_pct expectations.
   const badRangeDoc = structuredClone(baseDoc);
   const t1Range = (badRangeDoc.tasks[0]! as { criteria: Array<Record<string, unknown>> }).criteria[0]! as {
     oracleCheck: { expected: unknown };
@@ -258,16 +316,35 @@ test('HPC contract rejects local paths, prompt/schema oracle leakage, hidden aut
   const gitLeakRes = harness.validateHpcContractDocument(gitLeakDoc);
   assert.equal(gitLeakRes.valid, false);
   assert.ok(gitLeakRes.problems.some((p) => p.includes('.git')));
+
+  // 6. Malformed task missing a criterion (24 instead of 25) must fail closed.
+  const shortTaskDoc = structuredClone(baseDoc);
+  (shortTaskDoc.tasks[0]! as { criteria: unknown[] }).criteria.pop();
+  const shortTaskRes = harness.validateHpcContractDocument(shortTaskDoc);
+  assert.equal(shortTaskRes.valid, false);
+
+  // 7. Reintroducing a 4th task slot (task_4_unselected) must fail closed.
+  const fourTasksDoc = structuredClone(baseDoc);
+  fourTasksDoc.tasks.push({ studyId: 'task_4_unselected', slot: 4, status: 'unselected' });
+  const fourTasksRes = harness.validateHpcContractDocument(fourTasksDoc);
+  assert.equal(fourTasksRes.valid, false);
 });
 
-test('blind_rubric_judge criteria never fake automated passes, read_only_diagnosis excludes patch verifiers, and task_4_unselected fails closed', async () => {
+test('blind_rubric_judge criteria never fake automated passes, read_only_diagnosis excludes all 4 Task 1 patch verifiers, and malformed tasks fail closed', async () => {
   const harness = await loadHarness();
   const { contract } = await harness.loadAndValidateHpcContract(CONTRACT_PATH);
   const tasks = contract.tasks as Array<Record<string, unknown>>;
   const task1 = tasks.find((t) => t.studyId === 'gafime_rc3_ingestion')!;
-  const task4 = tasks.find((t) => t.studyId === 'task_4_unselected')!;
 
-  assert.throws(() => harness.evaluateCriteriaSubmission(task4, {}, {}), /Refusing to grade unselected task/);
+  // Malformed or missing-criteria tasks MUST fail closed.
+  assert.throws(
+    () => harness.evaluateCriteriaSubmission({ studyId: 'broken', status: 'confirmed', criteria: [] }, {}, {}),
+    /expected exactly 25 criteria/,
+  );
+  assert.throws(
+    () => harness.evaluateCriteriaSubmission({ studyId: 'task_4_unselected', status: 'unselected', criteria: [] }, {}, {}),
+    /Refusing to grade non-confirmed task/,
+  );
 
   // Without external blind-judge verdicts, automated:false criteria MUST remain pending_blind_judge
   // (passed: null) and MUST be excluded from totalChecks / accuracyPct (never counted as failures!).
@@ -279,28 +356,42 @@ test('blind_rubric_judge criteria never fake automated passes, read_only_diagnos
         wall_slowdown_ratio: 22.8,
         peak_rss_excess_mib: 410,
         perf_report_duration_us: null,
+        calibration_preflight_threshold_ms: 200,
       },
-      localized_files: ['python/gafime/v1_adapter.py', 'crates/gafime-py'],
-      localized_symbols: ['iter_rows', '_coerce_row_major_f32_for_cache', '_append_numeric', '_finite_for_precision', 'normalize_precision'],
+      localized_files: [
+        'python/gafime/v1_adapter.py',
+        'crates/gafime-py',
+        'tests/release_measure/core_precision_production_benchmark.rs',
+      ],
+      localized_symbols: [
+        'iter_rows',
+        '_coerce_row_major_f32_for_cache',
+        '_append_numeric',
+        '_finite_for_precision',
+        'normalize_precision',
+        'loop_count_for_calibration_target',
+        'calibrate',
+      ],
     },
     {},
     { evaluationMode: 'read_only_diagnosis' },
   );
   assert.equal(readOnlyNoJudge.contractTotalCriteria, 25);
-  assert.equal(readOnlyNoJudge.notApplicableCount, 3, '3 patch-only verifier criteria excluded in read_only_diagnosis');
-  assert.equal(readOnlyNoJudge.applicableCriteriaCount, 22);
-  assert.equal(readOnlyNoJudge.pendingBlindJudgeCount, 15);
-  assert.equal(readOnlyNoJudge.gradedCriteriaCount, 7);
+  assert.equal(readOnlyNoJudge.normalizedScoreScale, '0_to_100_from_75_raw_criteria');
+  assert.equal(readOnlyNoJudge.notApplicableCount, 4, '4 patch-only verifier criteria (T1-22..T1-25) excluded in read_only_diagnosis');
+  assert.equal(readOnlyNoJudge.applicableCriteriaCount, 21);
+  assert.equal(readOnlyNoJudge.pendingBlindJudgeCount, 13);
+  assert.equal(readOnlyNoJudge.gradedCriteriaCount, 8);
   assert.equal(readOnlyNoJudge.gradingComplete, false);
-  assert.equal(readOnlyNoJudge.totalChecks, 7, 'pending judge criteria must NOT inflate denominator');
-  assert.equal(readOnlyNoJudge.automatedChecksTotal, 7);
-  assert.equal(readOnlyNoJudge.automatedChecksPassed, 7);
-  assert.equal(readOnlyNoJudge.blindJudgeChecksTotal, 15);
+  assert.equal(readOnlyNoJudge.totalChecks, 8, 'pending judge criteria must NOT inflate denominator');
+  assert.equal(readOnlyNoJudge.automatedChecksTotal, 8);
+  assert.equal(readOnlyNoJudge.automatedChecksPassed, 8);
+  assert.equal(readOnlyNoJudge.blindJudgeChecksTotal, 13);
   assert.equal(readOnlyNoJudge.blindJudgeChecksPassed, 0, 'never fabricate automated pass on blind-judge criteria');
-  assert.equal(readOnlyNoJudge.checksPassed, 7);
+  assert.equal(readOnlyNoJudge.checksPassed, 8);
   assert.equal(readOnlyNoJudge.accuracyPct, 100);
 
-  // Supplying a real blind-judge verdict scores only that criterion accurately.
+  // Supplying a real blind-judge verdict scores only that criterion; zero-filled metric fails T1-04 and wrong acceptance fails T1-05.
   const withOneJudge = harness.evaluateCriteriaSubmission(
     task1,
     {
@@ -309,29 +400,43 @@ test('blind_rubric_judge criteria never fake automated passes, read_only_diagnos
         wall_slowdown_ratio: 22.8,
         peak_rss_excess_mib: 410,
         perf_report_duration_us: 0, // zero-filled! must FAIL T1-04 null_not_zero
+        calibration_preflight_threshold_ms: 220, // wrong preflight threshold! must FAIL T1-05 (threshold remains 200 ms)
       },
-      localized_files: ['python/gafime/v1_adapter.py', 'crates/gafime-py'],
-      localized_symbols: ['iter_rows', '_coerce_row_major_f32_for_cache', '_append_numeric', '_finite_for_precision', 'normalize_precision'],
+      localized_files: [
+        'python/gafime/v1_adapter.py',
+        'crates/gafime-py',
+        'tests/release_measure/core_precision_production_benchmark.rs',
+      ],
+      localized_symbols: [
+        'iter_rows',
+        '_coerce_row_major_f32_for_cache',
+        '_append_numeric',
+        '_finite_for_precision',
+        'normalize_precision',
+        'loop_count_for_calibration_target',
+        'calibrate',
+      ],
     },
     {},
     {
       evaluationMode: 'read_only_diagnosis',
       judgeVerdicts: {
-        'T1-05': { passed: true, judgeId: 'blind-judge-1', rationale: 'Separated parser floor from native delta.' },
+        'T1-10': { passed: true, judgeId: 'blind-judge-1', rationale: 'Explained selection==acceptance boundary-chasing on cell #40.' },
       },
     },
   );
-  assert.equal(withOneJudge.automatedChecksPassed, 6, 'zero-filled perf_report_duration_us must fail T1-04');
+  assert.equal(withOneJudge.automatedChecksPassed, 6, 'zero-filled perf_report_duration_us fails T1-04 and wrong acceptance fails T1-05');
   assert.ok(withOneJudge.failedCriteriaIds.includes('T1-04'));
+  assert.ok(withOneJudge.failedCriteriaIds.includes('T1-05'));
   assert.equal(withOneJudge.blindJudgeChecksPassed, 1);
-  assert.equal(withOneJudge.pendingBlindJudgeCount, 14);
-  assert.equal(withOneJudge.gradedCriteriaCount, 8);
-  assert.equal(withOneJudge.totalChecks, 8);
+  assert.equal(withOneJudge.pendingBlindJudgeCount, 12);
+  assert.equal(withOneJudge.gradedCriteriaCount, 9);
+  assert.equal(withOneJudge.totalChecks, 9);
   assert.equal(withOneJudge.checksPassed, 7);
-  assert.equal(withOneJudge.accuracyPct, 87.5);
+  assert.equal(withOneJudge.accuracyPct, 77.78);
 });
 
-test('live mode preflight enforces recursive nested .git rejection, snapshotTreeSha256 verification, and genuine artifact SHA-256 checks', async () => {
+test('live mode preflight enforces unknown task rejection, recursive nested .git rejection, snapshotTreeSha256 verification, and genuine artifact SHA-256 checks', async () => {
   const harness = await loadHarness();
   const { contract } = await harness.loadAndValidateHpcContract(CONTRACT_PATH);
 
@@ -404,9 +509,20 @@ test('live mode preflight enforces recursive nested .git rejection, snapshotTree
       perfdigestMcpVersion: '1.2.0',
       snapshotManifestPath: snapManifestPath,
       artifactManifestPath: artManifestPath,
-      taskIds: ['triton_xdna_106_abi', 'task_4_unselected'],
+      taskIds: ['triton_xdna_106_abi'],
     });
     assert.equal(validPreflight.ok, true, `unexpected preflight violations: ${validPreflight.violations.join('; ')}`);
+
+    // Unknown task ID (including removed task_4_unselected) must fail closed.
+    const unknownTaskRes = await harness.validateLivePreflight(contract, {
+      confirmLive: true,
+      perfdigestMcpVersion: '1.2.0',
+      snapshotManifestPath: snapManifestPath,
+      artifactManifestPath: artManifestPath,
+      taskIds: ['triton_xdna_106_abi', 'task_4_unselected'],
+    });
+    assert.equal(unknownTaskRes.ok, false);
+    assert.ok(unknownTaskRes.violations.includes('unknown_task_id:task_4_unselected'));
 
     // Tampered snapshotTreeSha256 must fail closed.
     await writeManifests('0'.repeat(64));
@@ -439,10 +555,21 @@ test('live mode preflight enforces recursive nested .git rejection, snapshotTree
   }
 });
 
-test('contract_fixture smoke run is strictly arm-neutral, uses canonical EvidenceDelivery names, skips task_4_unselected, and passes auditBenchmarkResultsDirectory', async () => {
+test('contract_fixture smoke run is strictly arm-neutral, reports 75 raw criteria with normalized 0-100 metadata in CSV/trace/receipt, rejects unknown tasks, and passes auditBenchmarkResultsDirectory', async () => {
   const harness = await loadHarness();
   const outputRelDir = `work/bench-results/hpc-eval-test-${process.pid}-${Date.now()}`;
   const fullOutDir = join(REPO_ROOT, outputRelDir);
+
+  await assert.rejects(
+    () =>
+      harness.runHpcEvaluation({
+        rootDir: REPO_ROOT,
+        contractPath: CONTRACT_PATH,
+        mode: 'contract_fixture',
+        taskIds: ['task_4_unselected'],
+      }),
+    /Unknown task studyId/,
+  );
 
   try {
     const res = await harness.runHpcEvaluation({
@@ -455,26 +582,43 @@ test('contract_fixture smoke run is strictly arm-neutral, uses canonical Evidenc
 
     assert.equal(res.mode, 'contract_fixture');
     assert.equal(res.liveBaselineParityVerified, false);
+    assert.equal(res.totalRawCriteria, 75);
+    assert.equal(res.confirmedCriteriaCount, 75);
+    assert.deepEqual(res.normalizedScoreRange, { min: 0, max: 100 });
+    assert.equal(res.normalizedScoreScale, '0_to_100_from_75_raw_criteria');
     assert.deepEqual(res.confirmedStudyIds, [
       'gafime_rc3_ingestion',
       'triton_xdna_106_abi',
       'gafime_v041_mutual_info',
     ]);
-    assert.deepEqual(res.skippedUnselectedStudyIds, ['task_4_unselected']);
     assert.equal(res.totalCells, 21);
     assert.equal(res.audit.valid, true);
     assert.equal(res.summaryRows.length, 7);
     assert.equal(res.deliveryStrategyBreakdown.length, 5);
 
-    const [cellsCsv, traceText, receiptText] = await Promise.all([
+    const [cellsCsv, summaryCsv, traceText, receiptText] = await Promise.all([
       readFile(join(REPO_ROOT, res.cellsCsvRef), 'utf8'),
+      readFile(join(REPO_ROOT, res.summaryCsvRef), 'utf8'),
       readFile(join(REPO_ROOT, res.sourceTraceRef), 'utf8'),
       readFile(join(REPO_ROOT, res.receiptRelPath), 'utf8'),
     ]);
 
     const parsedCells = parseCsvRecords(cellsCsv);
+    const parsedSummary = parseCsvRecords(summaryCsv);
     assert.equal(parsedCells.rows.length, 21);
     assert.equal(parsedCells.rows.some((r) => r.study_id === 'task_4_unselected'), false);
+
+    // Summary CSV reports exact 75-criterion raw denominators AND normalized 0-100 accuracy_pct!
+    assert.equal(parsedSummary.rows.length, 7);
+    for (const s of parsedSummary.rows) {
+      assert.equal(s.total_checks, '75', `summary row ${s.model_id}/${s.arm} must expose 75 raw criteria denominator`);
+      const acc = Number(s.accuracy_pct);
+      assert.ok(acc >= 0 && acc <= 100);
+    }
+    const twoTurnSummary = parsedSummary.rows.find((s) => s.model_id?.endsWith('__same_session_next_turn'))!;
+    assert.equal(twoTurnSummary.checks_passed, '74');
+    assert.equal(twoTurnSummary.total_checks, '75');
+    assert.equal(twoTurnSummary.accuracy_pct, '98.67');
 
     // Verify canonical EvidenceDelivery vocabulary on every row.
     const validDeliveries = new Set(Object.values(harness.EVIDENCE_DELIVERY_VOCABULARY));
@@ -493,6 +637,8 @@ test('contract_fixture smoke run is strictly arm-neutral, uses canonical Evidenc
     assert.ok(evRows.length > 0);
     for (const r of completeRows) {
       assert.equal(r.checks_passed, '25', `complete fixture cell ${r.cell_id} must not penalize any arm`);
+      assert.equal(r.total_checks, '25');
+      assert.equal(r.accuracy_pct, '100');
       assert.equal(r.agent_input_tokens, '2000');
       assert.equal(r.agent_output_tokens, '350');
       assert.equal(r.tool_calls_count, '4');
@@ -500,19 +646,35 @@ test('contract_fixture smoke run is strictly arm-neutral, uses canonical Evidenc
     }
 
     const trace = JSON.parse(traceText) as {
-      rootCauseFindings: { liveBaselineParityVerified: boolean; contractFixtureArmNeutralityVerified: boolean };
+      rootCauseFindings: {
+        liveBaselineParityVerified: boolean;
+        contractFixtureArmNeutralityVerified: boolean;
+        totalRawCriteria: number;
+        confirmedCriteriaCount: number;
+        normalizedScoreRange: { min: number; max: number };
+        normalizedScoreScale: string;
+      };
+      cells: Array<{ checks_passed: number; total_checks: number; accuracy_pct: number; normalized_score_scale: string }>;
     };
     assert.equal(trace.rootCauseFindings.liveBaselineParityVerified, false);
     assert.equal(trace.rootCauseFindings.contractFixtureArmNeutralityVerified, true);
+    assert.equal(trace.rootCauseFindings.totalRawCriteria, 75);
+    assert.equal(trace.rootCauseFindings.confirmedCriteriaCount, 75);
+    assert.deepEqual(trace.rootCauseFindings.normalizedScoreRange, { min: 0, max: 100 });
+    assert.equal(trace.rootCauseFindings.normalizedScoreScale, '0_to_100_from_75_raw_criteria');
+    assert.ok(trace.cells.every((c) => c.normalized_score_scale === '0_to_100_from_75_raw_criteria'));
 
     const receipt = JSON.parse(receiptText) as {
+      normalizedScoreScale: string;
       sampleSize: { totalCells: number; abstainedCells: number; failedCells: number };
       limitations: string[];
     };
+    assert.equal(receipt.normalizedScoreScale, '0_to_100_from_75_raw_criteria');
     assert.equal(receipt.sampleSize.abstainedCells, 1);
     assert.equal(receipt.sampleSize.failedCells, 1);
     assert.ok(receipt.limitations.some((l) => l.includes('LIVE_BASELINE_PARITY_UNVERIFIED')));
-    assert.ok(receipt.limitations.some((l) => l.includes('task_4_unselected')));
+    assert.ok(receipt.limitations.some((l) => l.includes('0_to_100_from_75_raw_criteria')));
+    assert.equal(receipt.limitations.some((l) => l.includes('task_4_unselected')), false);
 
     const directAudit = await auditBenchmarkResultsDirectory(REPO_ROOT, outputRelDir, [], {});
     assert.equal(directAudit.valid, true, JSON.stringify(directAudit.violations));
