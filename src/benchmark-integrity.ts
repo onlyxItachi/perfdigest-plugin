@@ -178,6 +178,8 @@ export interface BenchmarkMeasurementReceipt {
   sourceTraceRef: string;
   /** Companion markdown narrative reports (`*.md`) bound to this receipt in the same directory. */
   auxiliaryArtifactRefs?: string[];
+  /** Optional explicit normalized score scale metadata (e.g. `0_to_100_from_75_raw_criteria`). */
+  normalizedScoreScale?: string;
   sampleSize: {
     totalCells: number;
     completeCells: number;
@@ -1703,6 +1705,16 @@ export function validateBenchmarkIntegrityBundle(input: {
             }
           }
         }
+      }
+
+      if (
+        r.normalizedScoreScale !== undefined &&
+        (typeof r.normalizedScoreScale !== 'string' || !r.normalizedScoreScale.trim())
+      ) {
+        violations.push({
+          code: 'invalid_measurement_receipt',
+          message: 'Receipt normalizedScoreScale must be a non-empty string when provided.',
+        });
       }
 
       // Cross-check sampleSize breakdown against per-cell CSV

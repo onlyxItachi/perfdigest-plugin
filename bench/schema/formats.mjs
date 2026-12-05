@@ -846,6 +846,7 @@ export const measurementReceiptSchema = z.object({
   summaryCsvRef: z.string().regex(/^[^/\\]+(?:\/[^/\\]+)*\.csv$/),
   sourceTraceRef: z.string().regex(/^[^/\\]+(?:\/[^/\\]+)*\.jsonl?$/),
   auxiliaryArtifactRefs: z.array(z.string().regex(/^[^/\\]+(?:\/[^/\\]+)*\.md$/)).optional(),
+  normalizedScoreScale: nonEmpty.optional(),
   sampleSize: z.object({
     totalCells: z.int().min(1),
     completeCells: z.int().min(0),
@@ -1106,13 +1107,6 @@ export const hpcConfirmedCriterionSchema = z.discriminatedUnion('gradingMode', [
   hpcBlindJudgeCriterionSchema,
 ]);
 
-export const hpcReservedCriterionSchema = z.object({
-  id: z.string().regex(/^T4-(?:0[1-9]|1[0-9]|2[0-5])$/),
-  category: hpcCriterionCategorySchema,
-  status: z.literal('reserved_unselected'),
-  description: nonEmpty,
-}).strict();
-
 export const hpcArtifactRequirementSchema = z.object({
   artifactId: nonEmpty,
   role: z.enum(['primary', 'secondary']),
@@ -1140,6 +1134,7 @@ export const hpcConfirmedTaskSchema = z.object({
   selectedByUser: z.literal(true),
   runnableWhenArtifactsCaptured: z.boolean(),
   supportedEvaluationModes: z.array(hpcEvaluationModeSchema).min(1),
+  requiredEvaluationModes: z.array(hpcEvaluationModeSchema).min(1),
   defaultEvaluationMode: hpcEvaluationModeSchema,
   title: nonEmpty,
   domain: nonEmpty,
@@ -1177,22 +1172,13 @@ export const hpcConfirmedTaskSchema = z.object({
   criteria: z.array(hpcConfirmedCriterionSchema).length(25),
 }).strict();
 
-export const hpcUnselectedTaskSchema = z.object({
-  studyId: z.literal('task_4_unselected'),
-  slot: z.literal(4),
-  status: z.literal('unselected'),
-  selectedByUser: z.literal(false),
-  runnable: z.literal(false),
-  title: nonEmpty,
-  selectionNote: nonEmpty,
-  admissionGates: z.array(nonEmpty).min(5),
-  criteria: z.array(hpcReservedCriterionSchema).length(25),
+export const hpcDecisionLedgerEntrySchema = z.object({
+  id: nonEmpty,
+  status: z.enum(['resolved', 'deferred', 'open']),
+  topic: nonEmpty,
+  summary: nonEmpty,
+  blockingLiveRun: z.boolean(),
 }).strict();
-
-export const hpcEvalTaskSchema = z.discriminatedUnion('status', [
-  hpcConfirmedTaskSchema,
-  hpcUnselectedTaskSchema,
-]);
 
 export const hpcEvalContractSchema = z.object({
   schema: z.literal('perfdigest.hpc-eval-contract.v1'),
@@ -1236,15 +1222,17 @@ export const hpcEvalContractSchema = z.object({
     }).strict(),
   }).strict(),
   criteriaBudget: z.object({
-    totalCriteria: z.literal(100),
+    totalRawCriteria: z.literal(75),
+    confirmedCriteriaCount: z.literal(75),
     criteriaPerTask: z.literal(25),
-    totalTaskSlots: z.literal(4),
     confirmedTasks: z.literal(3),
-    unselectedTasks: z.literal(1),
-    groundedCriteria: z.literal(75),
-    reservedCriteria: z.literal(25),
     categoriesPerTask: z.literal(5),
     criteriaPerCategory: z.literal(5),
+    normalizedScoreRange: z.object({
+      min: z.literal(0),
+      max: z.literal(100),
+    }).strict(),
+    normalizedScoreScale: z.literal('0_to_100_from_75_raw_criteria'),
   }).strict(),
   categoryTaxonomy: z.object({
     A: nonEmpty,
@@ -1273,13 +1261,8 @@ export const hpcEvalContractSchema = z.object({
     independentNonTrivialVerifier: z.literal(true),
     noLocalUserPaths: z.literal(true),
   }).strict(),
-  tasks: z.array(hpcEvalTaskSchema).length(4),
-  openDecisions: z.array(z.object({
-    id: nonEmpty,
-    topic: nonEmpty,
-    summary: nonEmpty,
-    blockingLiveRun: z.boolean(),
-  }).strict()).min(1),
+  tasks: z.array(hpcConfirmedTaskSchema).length(3),
+  decisionLedger: z.array(hpcDecisionLedgerEntrySchema).min(1),
 }).strict();
 
 

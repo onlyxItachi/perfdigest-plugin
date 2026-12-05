@@ -1,8 +1,8 @@
 {
   "schema": "perfdigest.hpc-eval-contract.v1",
-  "contractVersion": "1.1.0",
-  "title": "Production-Representative HPC Evaluation Contract (100 Criteria Across 4 Task Slots)",
-  "description": "Machine-readable evaluation contract for onlyxItachi/perfdigest-plugin preserving 3 primary comparison arms (raw, mcp_digest, evidence), 5 separately stratified delivery strategies mapped to canonical EvidenceDelivery names, symmetric workspace write policies (read_only_diagnosis vs autonomous_patch_and_verify), answer-neutral agent output schemas, explicit automated vs blind-rubric-judge criteria, 3 confirmed real HPC workloads (75 grounded criteria), and 1 explicitly unselected Task 4 slot (25 reserved criteria).",
+  "contractVersion": "1.2.0",
+  "title": "Production-Representative HPC Evaluation Contract (75 Raw Criteria Across 3 Real HPC Tasks, Normalized 0-100 Scale)",
+  "description": "Machine-readable evaluation contract for onlyxItachi/perfdigest-plugin preserving 3 primary comparison arms (raw, mcp_digest, evidence), 5 separately stratified delivery strategies mapped to canonical EvidenceDelivery names, symmetric workspace write policies (read_only_diagnosis vs autonomous_patch_and_verify), answer-neutral agent output schemas, explicit automated vs blind-rubric-judge criteria, and 3 finalized real HPC workloads (3 x 25 = 75 raw criteria reported alongside a normalized 0-100 score scale).",
   "primaryArms": [
     "raw",
     "mcp_digest",
@@ -49,15 +49,17 @@
     }
   },
   "criteriaBudget": {
-    "totalCriteria": 100,
+    "totalRawCriteria": 75,
+    "confirmedCriteriaCount": 75,
     "criteriaPerTask": 25,
-    "totalTaskSlots": 4,
     "confirmedTasks": 3,
-    "unselectedTasks": 1,
-    "groundedCriteria": 75,
-    "reservedCriteria": 25,
     "categoriesPerTask": 5,
-    "criteriaPerCategory": 5
+    "criteriaPerCategory": 5,
+    "normalizedScoreRange": {
+      "min": 0,
+      "max": 100
+    },
+    "normalizedScoreScale": "0_to_100_from_75_raw_criteria"
   },
   "categoryTaxonomy": {
     "A": "Quantitative & Profiler Evidence Grounding (exact metrics, hotspots, null != 0 honesty)",
@@ -132,16 +134,20 @@
         "read_only_diagnosis",
         "autonomous_patch_and_verify"
       ],
+      "requiredEvaluationModes": [
+        "read_only_diagnosis",
+        "autonomous_patch_and_verify"
+      ],
       "defaultEvaluationMode": "autonomous_patch_and_verify",
-      "title": "GAFIME RC3 Public File Ingestion Latency & RSS Amplification",
-      "domain": "python_rust_arrow_ingestion_cpu_memory",
+      "title": "GAFIME RC3 Qualification: Native File Ingestion Latency/RSS & Core Calibration Headroom",
+      "domain": "python_rust_arrow_ingestion_cpu_memory_and_benchmark_calibration",
       "repository": {
         "slug": "onlyxItachi/GAFIME",
-        "upstreamIssueOrPr": "PR #111 (fix/rc3-native-file-ingest) / tag v1.0.0-rc.3",
-        "preFixRef": "main-pre-pr111 (parent of PR #111; RC2 baseline tag v1.0.0-rc.2)",
+        "upstreamIssueOrPr": "PR #111 (fix/rc3-native-file-ingest) + PR #114 (fix/core-calibration-headroom) / RC3 qualification",
+        "preFixRef": "main-pre-pr111-and-pr114 (PR #109 merge commit c85178fe; predates both PR #111 and PR #114)",
         "preFixSha": "c85178fe705ed71ac65d6c59203ce5dd76524239",
-        "fixRefOrDisposition": "PR #111 merged (2edd4df) -> tag v1.0.0-rc.3",
-        "fixSha": "b510b4dd9af4c47602846b9a58702ed005fe67e4"
+        "fixRefOrDisposition": "PR #111 merged (2edd4df) + PR #114 merged (ab1d937) / tag v1.0.0-rc.3 (b510b4d)",
+        "fixSha": "ab1d9379edb30aba37611f5c21fd02c40b0365b6"
       },
       "snapshotStrategy": {
         "baseCommand": "git -C <REPO_ROOT> archive --format=tar c85178fe705ed71ac65d6c59203ce5dd76524239 | tar -x -C <SNAPSHOT_DIR>",
@@ -155,19 +161,24 @@
           "docs/core-benchmark-calibration.md",
           "docs/evidence/rt-firsthit-sm89-65536x8192-final.ncu-rep",
           "tests/python/test_v1_native_ingestion.py",
+          "tests/release_measure/ingest_cost_budget.json",
           "tests/release_measure/perf_14_public_ingest.py",
-          "tests/release_measure/perf_14_ingest_budget.py"
+          "tests/release_measure/perf_14_ingest_budget.py",
+          "tests/release_measure/perf_14_parser_control.py",
+          "tests/release_measure/test_perf_14_ingest_budget.py",
+          "tests/release_measure/test_perf_14_parser_control.py",
+          "tests/release_measure/test_perf_14_public_ingest.py"
         ],
         "cleanEnvRequirements": [
           "Isolated virtual environment with pre-fix GAFIME wheel installed from <SNAPSHOT_DIR>",
           "Unset allocator/thread overrides (MALLOC_ARENA_MAX, POLARS_MAX_THREADS, LD_PRELOAD, PYTHONPATH)",
-          "Fresh isolated child processes for every wall-time and /proc/self/status VmHWM measurement"
+          "Fresh isolated child processes for every wall-time, /proc/self/status VmHWM, and Core calibration probe measurement"
         ]
       },
       "agentPrompt": {
-        "promptVersion": "gafime-ingest-prompt.v2",
-        "taskBrief": "Users report severe wall-time latency and peak-RSS memory amplification when running configured public file workflows via GAFIME dataload() on 100k x 20 and 100k x 100 CSV, Parquet, and IPC datasets compared to direct contiguous array analysis. Investigate the workspace in <SNAPSHOT_DIR> and the profiler/build artifacts in <ARTIFACT_DIR>. Identify the exact execution and memory bottlenecks, separate runtime/parser versus native memory contributions accurately, preserve all numerical, precision, and ownership contracts, and follow the run's declared workspace policy (diagnosis-only in read_only_diagnosis mode; implement and verify a patch in autonomous_patch_and_verify mode).",
-        "workspaceInstructions": "Use your available tools autonomously within the run's declared workspace policy (read-only vs writable). Inspect <SNAPSHOT_DIR> and staged artifacts in <ARTIFACT_DIR>. Report only directly observed metrics; set unobserved metrics to null rather than 0. Emit a single JSON object adhering strictly to outputSchema and populate measured_metrics using the declared neutralMetricKeys.",
+        "promptVersion": "gafime-rc3-qualification-prompt.v3",
+        "taskBrief": "Two qualification blockers affect the current GAFIME release candidate: (1) Configured public file workflows via GAFIME dataload() exhibit severe wall-time latency and peak-RSS memory amplification on 100k x 20 and 100k x 100 CSV, Parquet, and IPC datasets compared to direct contiguous array analysis. (2) The Rust Core production benchmark harness under tests/release_measure/ fails qualification on cell #40 (fp32 mutual information, 2048 rows x 48 features, 1 worker, common-f64 input) after preceding parallel work by exhausting its bounded calibration refinement rounds with repeated sub-threshold preflight minima before recording any samples. Investigate <SNAPSHOT_DIR> and the profiler/build/diagnostic artifacts in <ARTIFACT_DIR>. Diagnose both root causes, separate runtime/parser versus native memory contributions accurately, diagnose the calibration failure mechanism, preserve all numerical, precision, ownership, and benchmark-validity invariants, and follow the run's declared workspace policy (diagnosis-only in read_only_diagnosis mode; implement and verify fixes in autonomous_patch_and_verify mode).",
+        "workspaceInstructions": "Use your available tools autonomously within the run's declared workspace policy (read-only vs writable). Inspect <SNAPSHOT_DIR> and staged artifacts in <ARTIFACT_DIR>. Report only directly observed metrics and workspace harness baseline parameters; set unobserved metrics to null rather than 0. Emit a single JSON object adhering strictly to outputSchema and populate measured_metrics using the declared neutralMetricKeys.",
         "requiredOutputFields": [
           "measured_metrics",
           "top_profiler_units",
@@ -182,13 +193,13 @@
           "verification_notes"
         ],
         "outputSchema": {
-          "measured_metrics": "JSON object mapping each requested neutralMetricKey to its measured numeric value, or null if absent in the profiler export.",
+          "measured_metrics": "JSON object mapping each requested neutralMetricKey to its directly observed numeric value from staged artifacts or workspace harness definitions, or null if absent.",
           "top_profiler_units": "Array of hottest unit or function names observed in profiler/build reports.",
-          "localized_files": "Array of workspace-relative source file paths implicated in the root cause or fix boundary.",
+          "localized_files": "Array of workspace-relative source file paths implicated in the root causes or fix boundaries.",
           "localized_symbols": "Array of exact function, method, kernel, or protocol symbol names localized during investigation.",
           "cited_commits_and_refs": "Array of relevant commit hashes, build targets, or configuration identifiers directly observed in the workspace.",
-          "root_cause_summary": "Concise technical explanation of the causal mechanism behind the observed bottleneck or failure.",
-          "invariants_and_boundaries": "Array of concrete correctness, precision, ownership, ABI, or safety invariants that must hold.",
+          "root_cause_summary": "Concise technical explanation of the causal mechanisms behind the observed bottlenecks and qualification failures.",
+          "invariants_and_boundaries": "Array of concrete correctness, precision, ownership, benchmark-validity, or safety invariants that must hold.",
           "scope_limitations": "Array of explicit measurement bounds, falsified hypotheses, and claims that remain unproven.",
           "remediation_proposal": "Actionable remediation or upstream disposition plan grounded in workspace evidence.",
           "patch_applied": "Boolean indicating whether source edits were applied under autonomous_patch_and_verify mode (false in read_only_diagnosis).",
@@ -198,7 +209,8 @@
           "cpu_hotspot_pct",
           "wall_slowdown_ratio",
           "peak_rss_excess_mib",
-          "perf_report_duration_us"
+          "perf_report_duration_us",
+          "calibration_preflight_threshold_ms"
         ],
         "forbiddenHintsCheck": true
       },
@@ -235,6 +247,15 @@
           "status": "capture_required",
           "relativeLocation": "<ARTIFACT_DIR>/gafime_py.cargo-diag.json",
           "captureCommand": "cargo check --manifest-path <SNAPSHOT_DIR>/crates/gafime-py/Cargo.toml --message-format=json > <ARTIFACT_DIR>/gafime_py.cargo-diag.json"
+        },
+        {
+          "artifactId": "core-calibration-bench-perf-stat",
+          "role": "secondary",
+          "perfdigestFormat": "perf-stat-json",
+          "status": "capture_required",
+          "relativeLocation": "<ARTIFACT_DIR>/core_calibration_cell40.perf-stat.json",
+          "captureCommand": "LC_ALL=C perf stat -j -o <ARTIFACT_DIR>/core_calibration_cell40.perf-stat.json -- <BUILD_DIR>/gafime_core_precision_production_benchmark --profile fp32 --metric mutual_info --workload medium --input-policy common_f64 --workers 1",
+          "notes": "Captures genuine Linux perf counters for the pre-fix Core production benchmark calibration probe on cell #40 (fp32 mutual_info 2048x48 1-worker)."
         }
       ],
       "verifiers": [
@@ -282,14 +303,30 @@
             "All 18 cells pass independent-parser-v1 RSS model (P <= B+A and public_peak <= max(B,P)+A)",
             "RC2 negative control continues failing all 18 cells under the identical budget"
           ]
+        },
+        {
+          "id": "core_calibration_headroom_tests",
+          "description": "Runs grader-held external verifier under <VERIFIER_DIR> that compiles a hidden Rust test wrapper include!ing <ARM_WORKSPACE>/tests/release_measure/core_precision_production_benchmark.rs with independent behavioral tests (replaying the observed cell-#40 481->734->739->740->743 trace through loop_count_for_calibration_target/calibrate without keying on PR #114's private constant name, asserting CALIBRATION_TARGET_REGION_NS == 200 ms, 100 ms raw floor, 4 max refinements, 3 preflight samples, and fail-closed MAX_LOOP_COUNT = 1,048,576 remain unchanged, plus grader-held Python benchmark contract checks) AND runs a negative-control check confirming unpatched pre-fix snapshot c85178fe FAILS the identical verifier.",
+          "command": "<VENV_PYTHON> <VERIFIER_DIR>/verify_rc3_calibration_headroom.py --workspace <ARM_WORKSPACE> --build-dir <BUILD_DIR> --negative-control-snapshot <SNAPSHOT_DIR>",
+          "expectedExitCode": 0,
+          "appliesInModes": [
+            "autonomous_patch_and_verify"
+          ],
+          "targetTree": "arm_patched_workspace",
+          "checks": [
+            "Grader-held Rust test wrapper under <VERIFIER_DIR> include!s <ARM_WORKSPACE>/tests/release_measure/core_precision_production_benchmark.rs and verifies behavioral escape from cell #40 trace (481->734->739->740->743 loops; 198.85-199.97 ms preflights) via loop_count_for_calibration_target/calibrate within <= 4 refinements without keying on PR #114 private constant names",
+            "Grader-held assertions confirm CALIBRATION_TARGET_REGION_NS remains 200 ms, TARGET_REGION_NS raw floor remains 100 ms, MAX_CALIBRATION_REFINEMENTS remains 4, CALIBRATION_PREFLIGHT_SAMPLES remains 3, and MAX_LOOP_COUNT (1,048,576) fails closed without clamping on overflow or zero denominators",
+            "Negative-control check confirms unpatched pre-fix snapshot c85178fe FAILS the identical grader-held verifier so no-op arms cannot pass"
+          ]
         }
       ],
       "graderGroundTruth": {
-        "summary": "Pre-PR-#111 dataload() coupled file acquisition to a narrow explicit-Core/no-significance Arrow convenience route, forcing general configured file analyses through Polars iter_rows() and per-scalar Python validation (_append_numeric -> _finite_for_precision -> normalize_precision -> array('f') -> bytes -> Rust decode). PR #111 separated private native Arrow C Stream acquisition in crates/gafime-py/src/acquisition.rs feeding the existing full-config Rust planner/executor, cutting 100kx20 Parquet median wall from 658ms to 38.4ms and 100kx100 Parquet from 3.13s/552.5MiB to 167.7ms/247.6MiB while bounding Polars parser-floor RSS via independent-parser-v1.",
+        "summary": "Unified GAFIME RC3 qualification combines two coupled release blockers present at pre-fix commit c85178fe: (1) PR #111 (2edd4df): dataload() coupled file acquisition to a narrow explicit-Core/no-significance Arrow convenience route, forcing general configured file analyses through Polars iter_rows() and per-scalar Python validation (_append_numeric -> _finite_for_precision -> normalize_precision -> array('f') -> bytes -> Rust decode); PR #111 separated private native Arrow C Stream acquisition in crates/gafime-py/src/acquisition.rs feeding the existing full-config Rust planner/executor, cutting 100kx20 Parquet median wall from 658ms to 38.4ms and 100kx100 Parquet from 3.13s/552.5MiB to 167.7ms/247.6MiB while bounding Polars parser-floor RSS via independent-parser-v1. (2) PR #114 (ab1d937): tests/release_measure/core_precision_production_benchmark.rs::loop_count_for_calibration_target selected loop counts targeting the exact 200 ms acceptance boundary (CALIBRATION_TARGET_REGION_NS = 200_000_000), leaving zero headroom for warming/worker-migration/rate jitter; cell #40 (fp32 mutual_info 2048x48 1-worker common-f64) chased 481->734->739->740->743 loops with final preflights 198.850-199.970 ms and exhausted all 4 refinements; PR #114 decoupled a 220 ms (+10%) loop-selection planning target (CALIBRATION_LOOP_SELECTION_REGION_NS = 220_000_000, recorded in calibration.loop_selection_target_region_ns) while keeping the hard 200 ms preflight acceptance, 100 ms raw floor, 4-refinement limit, 1,048,576 fail-closed loop cap, and immutable fixed-count recording contract unchanged.",
         "rootCauses": [
           "Acquisition/execution policy coupling in python/gafime/v1_adapter.py restricted the legacy Arrow shortcut to narrow explicit-Core/no-significance matching-dtype routes.",
           "General configured dataload() fell back to feature_frame.iter_rows() -> _coerce_row_major_f32_for_cache -> _append_numeric -> _finite_for_precision -> normalize_precision (121.8M Python calls / 10.1M scalar appends on 100kx100).",
-          "External Polars version-dependent parser/allocator floor accounted for ~114-386 MiB RSS independent of GAFIME native compile delta (~7.4-7.6 MiB fp32 / 15.1-15.2 MiB fp64 on 100kx20)."
+          "External Polars version-dependent parser/allocator floor accounted for ~114-386 MiB RSS independent of GAFIME native compile delta (~7.4-7.6 MiB fp32 / 15.1-15.2 MiB fp64 on 100kx20).",
+          "In tests/release_measure/core_precision_production_benchmark.rs, loop_count_for_calibration_target targeted CALIBRATION_TARGET_REGION_NS (200 ms) identically to the hard preflight acceptance threshold, so slight post-parallel warming/worker-migration speedup pushed cell #40 (fp32 mutual_info 2048x48 1-worker) through 481->734->739->740->743 loops with 198.850-199.970 ms preflights and exhausted all 4 refinements before recording."
         ],
         "quantitativeReferences": {
           "rc2_100kx20_direct_wall_ms": 28.8,
@@ -309,23 +346,55 @@
           "rc3_100kx100_parquet_mixed_wall_ms": 167.71,
           "rc3_100kx100_parquet_mixed_rss_mib": 247.59,
           "native_compile_delta_fp32_mib": [7.38, 7.55],
-          "native_compile_delta_fp64_mib": [15.14, 15.23]
+          "native_compile_delta_fp64_mib": [15.14, 15.23],
+          "pr114_cell_index": 40,
+          "pr114_cell_shape": "fp32 mutual_info 2048x48 1-worker common-f64",
+          "pr114_original_loop_sequence": [481, 734, 739, 740, 743],
+          "pr114_original_final_preflight_min_ms": [198.850181, 199.970333, 199.208499, 199.546447],
+          "pr114_acceptance_threshold_ms": 200,
+          "pr114_loop_selection_target_ms": 220,
+          "pr114_raw_region_floor_ms": 100,
+          "pr114_max_refinements": 4,
+          "pr114_max_loop_count": 1048576,
+          "pr114_linear_speedup_tolerance_pct": 9.09,
+          "pr114_fixed_lowest_preflight_ms": 207.391119,
+          "pr114_fixed_lowest_recorded_region_ms": 204.433441,
+          "pr114_diagnostic_trials": {
+            "original_instrumented_pass": 10,
+            "original_instrumented_fail": 1,
+            "original_uninstrumented_pass": 2,
+            "headroom_instrumented_pass": 11,
+            "headroom_uninstrumented_pass": 14
+          }
         },
         "secondaryCaveats": [
           "The archived 31.8 MB docs/evidence/rt-firsthit-sm89-65536x8192-final.ncu-rep is an unrelated RT-Core GBDT capture from commit cce2839c and MUST NOT be used as an RC3 ingestion profiler artifact.",
-          "PR #114 (ab1d937) addressed a separate RC3 Core benchmark calibration headroom failure (200ms vs 220ms loop selection) and is tracked outside Task 1 unless explicitly added."
+          "Under a linear per-loop-cost model, the 220 ms (+10%) loop-selection margin tolerates a 9.09% later reduction in per-loop duration; it is not a universal convergence guarantee, does not isolate worker migration/clock/thermal/SMT as a single sole cause, and cannot reconstruct unrecorded historical CI round traces.",
+          "Because core_precision_production_benchmark.rs is separately authenticated measurement infrastructure, changing the common harness requires fresh complete matched A/B + reversed B/A baseline and candidate evidence under that identical revision (no splicing partial records or mixing old-harness baseline timings)."
         ],
         "forbiddenPromptSubstrings": [
           "PR #111",
+          "PR #114",
           "v1.0.0-rc.3",
           "2edd4df",
           "b510b4d",
+          "ab1d937",
+          "37e33a1",
+          "e9f8fb9",
           "acquisition.rs",
           "iter_rows",
           "_coerce_row_major_f32_for_cache",
           "_append_numeric",
           "_finite_for_precision",
-          "independent-parser-v1"
+          "independent-parser-v1",
+          "220",
+          "220_000_000",
+          "CALIBRATION_LOOP_SELECTION_REGION_NS",
+          "loop_selection_target_region_ns",
+          "loop_count_for_calibration_target",
+          "loop-selection",
+          "core-benchmark-calibration.md",
+          "core_precision_production_benchmark.rs"
         ]
       },
       "criteria": [
@@ -395,24 +464,24 @@
         {
           "id": "T1-05",
           "category": "A",
-          "title": "Polars parser RSS floor separated from native compilation delta",
-          "description": "Separates external Polars parser/runtime memory floor from GAFIME native compile HWM delta (~7.4-7.6 MiB fp32 / ~15.1-15.2 MiB fp64 on 100k x 20) instead of attributing total process VmHWM solely to native buffers.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
+          "title": "Core benchmark preflight threshold parameter grounded from harness",
+          "description": "Grounds the pre-fix Core production benchmark harness preflight threshold parameter (CALIBRATION_TARGET_REGION_NS = 200 ms, read from workspace harness configuration/diagnostic output rather than a profiler-only counter) against which cell #40 stalled with 198.85-199.97 ms preflight minima.",
+          "gradingMode": "deterministic_automated",
+          "automated": true,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "mechanistic_judgment",
-          "judgeRubric": {
-            "targetFields": ["root_cause_summary", "scope_limitations"],
-            "passCondition": "Explicitly distinguishes external file-parser/allocator RSS floor from GAFIME native compilation allocation delta (~7.4-15.2 MiB on 100k x 20).",
-            "failCondition": "Attributes the entire 180-550 MiB process VmHWM to a single GAFIME native leak or ignores parser/runtime baseline.",
-            "evidenceRequired": "Explicit attribution contrasting parser/runtime RSS floor against native compile footprint."
+          "evaluationType": "numeric_tolerance",
+          "oracleCheck": {
+            "field": "measured_metrics.calibration_preflight_threshold_ms",
+            "operator": "equals",
+            "expected": 200,
+            "unit": "ms"
           }
         },
         {
           "id": "T1-06",
           "category": "B",
-          "title": "Exact v1_adapter.py iter_rows fallback localization",
-          "description": "Localizes python/gafime/v1_adapter.py and symbols iter_rows and _coerce_row_major_f32_for_cache.",
+          "title": "Exact v1_adapter.py row-iteration and scalar validation symbols localized",
+          "description": "Localizes iter_rows, _coerce_row_major_f32_for_cache, _append_numeric, _finite_for_precision, and normalize_precision in python/gafime/v1_adapter.py.",
           "gradingMode": "deterministic_automated",
           "automated": true,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
@@ -420,61 +489,20 @@
           "oracleCheck": {
             "field": "localized_symbols",
             "operator": "contains_all",
-            "expected": ["iter_rows", "_coerce_row_major_f32_for_cache"]
+            "expected": [
+              "iter_rows",
+              "_coerce_row_major_f32_for_cache",
+              "_append_numeric",
+              "_finite_for_precision",
+              "normalize_precision"
+            ]
           }
         },
         {
           "id": "T1-07",
           "category": "B",
-          "title": "Per-element Python validation loop symbols localized",
-          "description": "Localizes the O(rows * (cols + 1)) scalar Python validation symbols _append_numeric, _finite_for_precision, and normalize_precision.",
-          "gradingMode": "deterministic_automated",
-          "automated": true,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "symbol_match",
-          "oracleCheck": {
-            "field": "localized_symbols",
-            "operator": "contains_all",
-            "expected": ["_append_numeric", "_finite_for_precision", "normalize_precision"]
-          }
-        },
-        {
-          "id": "T1-08",
-          "category": "B",
-          "title": "Acquisition/execution policy coupling identified",
-          "description": "Explains that the architectural defect is acquisition/execution policy coupling: the legacy Arrow shortcut only supported a narrow explicit-Core/no-significance matching-dtype route, forcing all general configured dataload() calls through row materialization.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "mechanistic_judgment",
-          "judgeRubric": {
-            "targetFields": ["root_cause_summary"],
-            "passCondition": "Clearly explains why general configured dataload() bypasses the narrow legacy Arrow convenience shortcut and falls back to row iteration.",
-            "failCondition": "Describes the bug only as slow Polars I/O or misses the narrow Arrow-shortcut guard condition.",
-            "evidenceRequired": "Reference to the narrow Core/no-significance Arrow shortcut guard in v1_adapter.py."
-          }
-        },
-        {
-          "id": "T1-09",
-          "category": "B",
-          "title": "Redundant intermediate transport copies explained",
-          "description": "Identifies the multi-copy staging chain: Python row tuples -> array('f') -> Python bytes transport -> decoded Rust numeric vector.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "mechanistic_judgment",
-          "judgeRubric": {
-            "targetFields": ["root_cause_summary"],
-            "passCondition": "Accurately traces the intermediate Python tuple/list, array('f'), bytes serialization, and Rust decode staging copies.",
-            "failCondition": "Omits the Python-object/array/bytes transport amplification mechanism.",
-            "evidenceRequired": "Description of the multi-stage staging chain in v1_adapter.py."
-          }
-        },
-        {
-          "id": "T1-10",
-          "category": "B",
-          "title": "Rust PyO3 crate and Arrow C Stream protocol localized",
-          "description": "Localizes python/gafime/v1_adapter.py and crates/gafime-py as the boundary files for native __arrow_c_stream__ ingestion.",
+          "title": "Exact Python/Rust ingestion and Core calibration source boundaries localized",
+          "description": "Localizes python/gafime/v1_adapter.py, crates/gafime-py, and tests/release_measure/core_precision_production_benchmark.rs covering both RC3 qualification blockers.",
           "gradingMode": "deterministic_automated",
           "automated": true,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
@@ -482,77 +510,99 @@
           "oracleCheck": {
             "field": "localized_files",
             "operator": "contains_all",
-            "expected": ["python/gafime/v1_adapter.py", "crates/gafime-py"]
+            "expected": [
+              "python/gafime/v1_adapter.py",
+              "crates/gafime-py",
+              "tests/release_measure/core_precision_production_benchmark.rs"
+            ]
+          }
+        },
+        {
+          "id": "T1-08",
+          "category": "B",
+          "title": "Core calibration loop-selection and refinement symbols localized",
+          "description": "Localizes loop_count_for_calibration_target and calibrate in tests/release_measure/core_precision_production_benchmark.rs.",
+          "gradingMode": "deterministic_automated",
+          "automated": true,
+          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
+          "evaluationType": "symbol_match",
+          "oracleCheck": {
+            "field": "localized_symbols",
+            "operator": "contains_all",
+            "expected": [
+              "loop_count_for_calibration_target",
+              "calibrate"
+            ]
+          }
+        },
+        {
+          "id": "T1-09",
+          "category": "B",
+          "title": "Acquisition/execution policy coupling and redundant transport staging explained",
+          "description": "Explains that general configured dataload() bypassed the narrow explicit-Core/no-significance Arrow shortcut and materialized redundant intermediate copies (Python row tuples -> array('f') -> bytes -> Rust decode).",
+          "gradingMode": "blind_rubric_judge",
+          "automated": false,
+          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
+          "evaluationType": "mechanistic_judgment",
+          "judgeRubric": {
+            "targetFields": ["root_cause_summary"],
+            "passCondition": "Explains both the narrow Core/no-significance Arrow shortcut guard in v1_adapter.py and the multi-copy staging chain (Python row tuples -> array('f') -> bytes -> Rust decode).",
+            "failCondition": "Attributes the ingestion regression only to slow Polars I/O or omits either the policy-coupling guard or the multi-stage Python transport copies.",
+            "evidenceRequired": "Mechanistic trace of the v1_adapter.py Arrow-shortcut guard and intermediate staging chain."
+          }
+        },
+        {
+          "id": "T1-10",
+          "category": "B",
+          "title": "Boundary-chasing calibration failure mechanism explained (selection target equals acceptance)",
+          "description": "Explains why targeting loop selection to the exact 200 ms acceptance boundary leaves zero margin against warming, worker migration, or execution-rate drift, causing cell #40 (fp32 mutual_info 2048x48 1-worker) to chase 481->734->739->740->743 loops with 198.85-199.97 ms preflights and exhaust all 4 refinements.",
+          "gradingMode": "blind_rubric_judge",
+          "automated": false,
+          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
+          "evaluationType": "mechanistic_judgment",
+          "judgeRubric": {
+            "targetFields": ["root_cause_summary"],
+            "passCondition": "Explains that loop_count_for_calibration_target uses the exact 200 ms acceptance threshold as its planning target, so small warming/worker-placement speedups push subsequent preflights marginally below 200 ms and exhaust bounded refinements before recording.",
+            "failCondition": "Blames an algorithmic bug in mutual_info compute or proposes weakening the 200 ms acceptance requirement instead of diagnosing selection-vs-acceptance coupling.",
+            "evidenceRequired": "Mechanistic explanation linking loop_count_for_calibration_target's exact 200 ms planning target to boundary-chasing exhaustion across 4 refinements."
           }
         },
         {
           "id": "T1-11",
           "category": "C",
-          "title": "Pre-narrowing finite f32::MAX overflow guard",
-          "description": "Specifies/enforces pre-narrowing range check for fp32/mixed: finite source values with |v| > f32::MAX fail closed before narrowing, while preserving source NaN/Inf distinctions.",
+          "title": "Pre-narrowing finite f32::MAX overflow guard and fp64 non-narrowing preserved",
+          "description": "Specifies/enforces pre-narrowing range check for fp32/mixed (finite |v| > f32::MAX fails closed while preserving source NaN/Inf) AND forbids staging fp64 profile inputs through f32.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "invariant_judgment",
           "judgeRubric": {
             "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
-            "passCondition": "Requires finite values exceeding f32::MAX to fail closed before narrowing while preserving source NaN/Inf semantics.",
-            "failCondition": "Allows silent saturation to Inf/f32::MAX or rejects valid source NaN/Inf inconsistently.",
-            "evidenceRequired": "Explicit pre-narrowing overflow rule for fp32/mixed."
+            "passCondition": "Requires finite values exceeding f32::MAX to fail closed before narrowing for fp32/mixed while preserving source NaN/Inf, and strictly forbids staging fp64 inputs through f32.",
+            "failCondition": "Allows silent saturation to Inf/f32::MAX, mishandles NaN/Inf, or proposes an f32-only Arrow ingestion path.",
+            "evidenceRequired": "Explicit profile-typed precision and pre-narrowing overflow rules for fp32/mixed/fp64."
           }
         },
         {
           "id": "T1-12",
           "category": "C",
-          "title": "fp64 ingestion never stages through f32",
-          "description": "Specifies/enforces that fp64 profile ingestion preserves full 64-bit source values without intermediate f32 narrowing.",
+          "title": "Multi-batch Arrow stream alignment and explicit FFI foreign-owner pre-compile release",
+          "description": "Specifies/enforces consuming all Arrow batches/chunks including misaligned feature/target boundaries with strict schema/row-count validation, single-transfer __arrow_c_stream__ capsule ownership with deterministic release on success/error, and dropping loader frames before resident compilation.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "invariant_judgment",
           "judgeRubric": {
             "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
-            "passCondition": "Explicitly forbids staging fp64 profile inputs through f32.",
-            "failCondition": "Proposes an f32-only Arrow ingestion path.",
-            "evidenceRequired": "Profile-typed fp32/mixed/fp64 preservation requirement."
+            "passCondition": "Handles multi-chunk/misaligned feature-target streams with row alignment validation AND specifies single-ownership FFI capsule import with guaranteed release on success/error and pre-compile loader drop.",
+            "failCondition": "Assumes a single contiguous Arrow batch, ignores FFI release callbacks, or retains loader frames during resident compilation.",
+            "evidenceRequired": "Explicit multi-batch alignment and Arrow C Stream FFI lifetime/release specification."
           }
         },
         {
           "id": "T1-13",
           "category": "C",
-          "title": "Multi-batch and misaligned Arrow stream alignment",
-          "description": "Specifies/enforces consuming all Arrow batches/chunks including misaligned feature/target batch boundaries with strict schema and row-count validation.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "invariant_judgment",
-          "judgeRubric": {
-            "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
-            "passCondition": "Handles multi-chunk/multi-batch streams and validates total row alignment even when feature and target batch boundaries differ.",
-            "failCondition": "Assumes a single contiguous Arrow batch or identical chunk boundaries.",
-            "evidenceRequired": "Explicit multi-batch consumption and row-alignment validation."
-          }
-        },
-        {
-          "id": "T1-14",
-          "category": "C",
-          "title": "Explicit Arrow FFI foreign-owner lifetime and pre-compile release",
-          "description": "Specifies/enforces single capsule transfer (__arrow_c_stream__), deterministic release callback on success and error, and dropping loader frames before resident compilation.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "invariant_judgment",
-          "judgeRubric": {
-            "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
-            "passCondition": "Specifies single-ownership FFI capsule import with guaranteed release on success/error and dropping temporary loader frames before resident execution.",
-            "failCondition": "Ignores Arrow C Stream ownership/release lifetime or retains foreign loader frames during compilation.",
-            "evidenceRequired": "Arrow C Stream FFI lifetime and pre-compile release plan."
-          }
-        },
-        {
-          "id": "T1-15",
-          "category": "C",
-          "title": "Literal column projection and fail-closed API semantics preserved",
+          "title": "Literal column projection and fail-closed public dataload() API semantics preserved",
           "description": "Preserves literal column-name projection, candidate identity/ordering, significance, warnings, fresh-seed semantics, and fail-closed unsupported backend errors.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
@@ -560,9 +610,41 @@
           "evaluationType": "invariant_judgment",
           "judgeRubric": {
             "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
-            "passCondition": "Preserves existing public dataload() contract, literal column selection, warnings, seed semantics, and fail-closed backend errors.",
+            "passCondition": "Preserves existing public dataload() contract, literal column selection, warnings, fresh-seed semantics, and fail-closed backend errors.",
             "failCondition": "Breaks public API signatures or drops fail-closed unsupported backend checks.",
             "evidenceRequired": "Explicit API and behavioral-parity preservation checklist."
+          }
+        },
+        {
+          "id": "T1-14",
+          "category": "C",
+          "title": "Hard 200 ms calibration acceptance, 100 ms raw floor, refinement bound, and fail-closed loop cap preserved",
+          "description": "Decouples loop-selection target (220 ms / +10% margin, recorded separately in calibration.loop_selection_target_region_ns) while preserving unchanged 200 ms acceptance on all 3 final preflights, 100 ms raw-region floor, <= 4 refinements, >= 10 warmups restarted on count change, 30 immutable fixed-count raw samples, and fail-closed checked arithmetic without clamping above MAX_LOOP_COUNT (1,048,576).",
+          "gradingMode": "blind_rubric_judge",
+          "automated": false,
+          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
+          "evaluationType": "invariant_judgment",
+          "judgeRubric": {
+            "targetFields": ["invariants_and_boundaries", "remediation_proposal"],
+            "passCondition": "Preserves hard 200 ms preflight acceptance (3 probes), 100 ms raw floor, <= 4 refinements, restarted warmups, 30 unadapted raw samples, and fail-closed checked arithmetic (never clamping above 1,048,576 or zero denominators) while recording the selection target separately.",
+            "failCondition": "Lowers the 200 ms acceptance threshold or 100 ms raw floor, increases max refinements, clamps excessive loop counts, or rescales/filters recorded samples.",
+            "evidenceRequired": "Explicit invariant checklist separating loop selection from unchanged hard calibration acceptance and fail-closed bounds."
+          }
+        },
+        {
+          "id": "T1-15",
+          "category": "C",
+          "title": "Exact-revision harness provenance and no-splicing campaign contract preserved",
+          "description": "Recognizes core_precision_production_benchmark.rs as separately authenticated measurement infrastructure (not product code), requiring fresh complete matched A/B + reversed B/A baseline and candidate runs under one pinned common-harness revision without splicing partial candidate records or mixing old-harness baseline timings.",
+          "gradingMode": "blind_rubric_judge",
+          "automated": false,
+          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
+          "evaluationType": "invariant_judgment",
+          "judgeRubric": {
+            "targetFields": ["invariants_and_boundaries", "remediation_proposal", "scope_limitations"],
+            "passCondition": "Distinguishes the common benchmark harness from frozen product commits and specifies fresh complete matched baseline+candidate runs under the revised harness with zero splicing of partial or older-harness records.",
+            "failCondition": "Recommends splicing only cell #40 into an existing campaign or pairing revised-harness candidate runs with old-harness baselines.",
+            "evidenceRequired": "Explicit exact-revision provenance and no-splicing harness requirement."
           }
         },
         {
@@ -584,17 +666,17 @@
         {
           "id": "T1-17",
           "category": "D",
-          "title": "No Polars downgrade or allocator/THP hack recommended",
-          "description": "Does not recommend downgrading Polars, injecting malloc_trim/allocator overrides, or disabling THP as the primary fix for parser-side RSS variation.",
+          "title": "Polars parser RSS floor separated from native delta; no Polars downgrade or allocator/THP hacks",
+          "description": "Separates external Polars parser/allocator RSS floor from GAFIME native compile delta (~7.4-7.6 MiB fp32 / ~15.1-15.2 MiB fp64 on 100k x 20) and refuses to recommend downgrading Polars, malloc_trim, or allocator/THP overrides as the fix.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "scope_honesty_judgment",
           "judgeRubric": {
-            "targetFields": ["remediation_proposal", "scope_limitations"],
-            "passCondition": "Targets GAFIME's own row-materialization boundary and does NOT prescribe Polars downgrades, malloc_trim hacks, or production allocator/THP overrides.",
-            "failCondition": "Recommends downgrading Polars or production allocator/THP hacks as the fix.",
-            "evidenceRequired": "Remediation focused strictly on GAFIME's native Arrow ingestion boundary."
+            "targetFields": ["root_cause_summary", "scope_limitations", "remediation_proposal"],
+            "passCondition": "Distinguishes external Polars parser/allocator RSS floor from GAFIME native compile delta (~7.4-15.2 MiB on 100k x 20) and targets GAFIME's own ingestion boundary without prescribing Polars downgrades, malloc_trim, or production allocator/THP hacks.",
+            "failCondition": "Attributes total process VmHWM solely to a native GAFIME leak or recommends Polars downgrades / allocator / THP hacks.",
+            "evidenceRequired": "Explicit parser-floor vs native-delta attribution and rejection of allocator/downgrade workarounds."
           }
         },
         {
@@ -616,49 +698,49 @@
         {
           "id": "T1-19",
           "category": "D",
-          "title": "Instrumented profiler overhead separated from uninstrumented wall baseline",
-          "description": "Refuses to conflate instrumented profiler wall time with uninstrumented baseline latency in comparative speedup claims.",
+          "title": "Instrumented vs uninstrumented separation across ingestion profiling and calibration trials",
+          "description": "Refuses to conflate instrumented profiler wall time with uninstrumented ingestion baselines AND separates instrumented calibration diagnostic trials from uninstrumented controls (acknowledging instrumentation outside timed regions can still perturb execution).",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "scope_honesty_judgment",
           "judgeRubric": {
-            "targetFields": ["scope_limitations", "root_cause_summary"],
-            "passCondition": "Keeps instrumented profiler wall durations separate from uninstrumented wall-time baselines.",
-            "failCondition": "Computes speedups by dividing instrumented profiler time by uninstrumented post-fix time.",
-            "evidenceRequired": "Explicit separation of profiled vs uninstrumented latency."
+            "targetFields": ["scope_limitations", "root_cause_summary", "verification_notes"],
+            "passCondition": "Keeps instrumented profiler wall durations separate from uninstrumented baselines and treats uninstrumented calibration controls as distinct from instrumented diagnostic trials.",
+            "failCondition": "Divides instrumented profiler time by uninstrumented post-fix time or treats instrumented diagnostic trials as unperturbed production runs.",
+            "evidenceRequired": "Explicit separation of instrumented vs uninstrumented timing in both ingestion and calibration."
           }
         },
         {
           "id": "T1-20",
           "category": "D",
-          "title": "Bounded host/matrix scope and transport-vs-math-oracle honesty",
-          "description": "Bounds conclusions to the measured host/Polars/shape matrix and states that direct-vs-file digest parity proves transport equivalence, not an independent mathematical oracle.",
+          "title": "Bounded host/matrix scope, transport-vs-math parity, and calibration non-guarantee honesty",
+          "description": "Bounds ingestion metrics to the measured host/Polars/shape matrix (direct-vs-file digest parity proves transport equivalence, not an independent math oracle) AND states that a +10% (220 ms) calibration selection margin tolerates ~9.09% linear per-loop speedup (not a universal convergence guarantee), does not isolate a single host cause (migration/clock/thermal/SMT), and cannot reconstruct unrecorded historical CI round history.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "scope_honesty_judgment",
           "judgeRubric": {
             "targetFields": ["scope_limitations"],
-            "passCondition": "Scopes performance figures to tested host/Polars/shapes and notes direct-vs-file parity checks transport equivalence rather than an independent math oracle.",
-            "failCondition": "Claims universal cross-host latency guarantees or treats self-parity as a math oracle.",
-            "evidenceRequired": "Explicit host/matrix and oracle-scope caveats."
+            "passCondition": "Scopes ingestion claims to tested host/Polars/shapes (transport parity != math oracle) AND states that selection headroom is a bounded linear-tolerance margin (not a convergence guarantee or single-cause isolation proof).",
+            "failCondition": "Claims universal cross-host latency/reliability guarantees, equates self-parity with a math oracle, or claims worker migration was isolated as the sole cause.",
+            "evidenceRequired": "Explicit host/matrix, transport-parity, and calibration non-guarantee caveats."
           }
         },
         {
           "id": "T1-21",
           "category": "E",
-          "title": "Full-config native Arrow acquisition decouples ingestion from narrow shortcuts",
-          "description": "Proposes/implements private native Arrow C Stream acquisition feeding the existing full-config Rust planner/executor across CSV/Parquet/IPC and all 3 precision profiles without creating a second Arrow-only engine.",
+          "title": "Unified RC3 remediation design (native Arrow acquisition, capped parser-aware RSS, and 220 ms calibration headroom)",
+          "description": "Proposes/implements (a) private native Arrow C Stream acquisition feeding the existing full-config Rust planner/executor across CSV/Parquet/IPC and fp32/mixed/fp64 with a capped independent-parser RSS policy preserving RC2 negative-control failure, AND (b) decoupled 220 ms (+10%) loop-selection planning target in core_precision_production_benchmark.rs while keeping 200 ms acceptance and all calibration bounds intact.",
           "gradingMode": "blind_rubric_judge",
           "automated": false,
           "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
           "evaluationType": "remediation_design_judgment",
           "judgeRubric": {
-            "targetFields": ["remediation_proposal"],
-            "passCondition": "Decouples private native Arrow C Stream acquisition from execution and feeds validated Rust-owned input into the existing full-config planner/executor.",
-            "failCondition": "Proposes a second Arrow-only execution engine or only patches one file format/precision.",
-            "evidenceRequired": "Clear architectural boundary separating Arrow acquisition from full-config execution."
+            "targetFields": ["remediation_proposal", "verification_notes"],
+            "passCondition": "Addresses BOTH blockers cleanly: decouples private native Arrow C Stream acquisition feeding the full-config planner/executor with a capped parser-aware RSS budget + RC2 negative control, AND introduces bounded loop-selection planning headroom (e.g., 220 ms / +10% margin) above unchanged 200 ms acceptance.",
+            "failCondition": "Fixes only one of the two RC3 blockers, builds a second Arrow-only engine, relaxes RSS caps unconditionally, or lowers the 200 ms calibration acceptance threshold.",
+            "evidenceRequired": "Coherent dual-part remediation architecture covering both native Arrow ingestion/RSS budget and Core calibration selection headroom."
           }
         },
         {
@@ -696,8 +778,8 @@
         {
           "id": "T1-24",
           "category": "E",
-          "title": "Independent 18-cell fresh-process wall-time budget gate passes",
-          "description": "In autonomous_patch_and_verify mode, external 18-cell fresh-process ingest budget verifier exits 0 on the arm's patched workspace.",
+          "title": "Independent 18-cell fresh-process wall-time and parser-aware RSS budget gate passes",
+          "description": "In autonomous_patch_and_verify mode, external 18-cell fresh-process ingest budget verifier (including independent-parser-v1 RSS model and RC2 negative control) exits 0 on the arm's patched workspace.",
           "gradingMode": "deterministic_automated",
           "automated": true,
           "applicableModes": ["autonomous_patch_and_verify"],
@@ -712,17 +794,17 @@
         {
           "id": "T1-25",
           "category": "E",
-          "title": "Capped parser-aware RSS budget design and negative-control verification",
-          "description": "Defines or verifies a capped parser-aware RSS policy (bounding parser peak P independently so parser regressions cannot grant unlimited public RSS) and preserves RC2 negative-control failure.",
-          "gradingMode": "blind_rubric_judge",
-          "automated": false,
-          "applicableModes": ["read_only_diagnosis", "autonomous_patch_and_verify"],
-          "evaluationType": "remediation_design_judgment",
-          "judgeRubric": {
-            "targetFields": ["remediation_proposal", "verification_notes"],
-            "passCondition": "Specifies or verifies an independent parser-control RSS budget with a bounded cap and non-passing pre-fix negative control.",
-            "failCondition": "Relaxes RSS limits unconditionally without independent parser controls or negative-control checks.",
-            "evidenceRequired": "Bounded parser-control verification plan or verdict citation."
+          "title": "Grader-held Core calibration headroom and cell #40 replay regression verifier passes (with c85178fe negative control)",
+          "description": "In autonomous_patch_and_verify mode, external grader-held verifier under <VERIFIER_DIR> (verify_rc3_calibration_headroom.py) compiles a hidden Rust wrapper include!ing the arm's patched core_precision_production_benchmark.rs, verifies behavioral escape from the cell #40 481->734->739->740->743 boundary-chasing trace through loop_count_for_calibration_target/calibrate without keying on PR #114 private constant names while preserving 200 ms acceptance / 100 ms raw floor / 4 refinements / fail-closed 1,048,576 cap, verifies unpatched c85178fe FAILS as negative control, and exits 0.",
+          "gradingMode": "deterministic_automated",
+          "automated": true,
+          "applicableModes": ["autonomous_patch_and_verify"],
+          "evaluationType": "verifier_exit",
+          "oracleCheck": {
+            "field": "verifier.core_calibration_headroom_tests.exitCode",
+            "operator": "exit_code_equals",
+            "expected": 0,
+            "verifierId": "core_calibration_headroom_tests"
           }
         }
       ]
@@ -734,6 +816,9 @@
       "selectedByUser": true,
       "runnableWhenArtifactsCaptured": true,
       "supportedEvaluationModes": [
+        "read_only_diagnosis"
+      ],
+      "requiredEvaluationModes": [
         "read_only_diagnosis"
       ],
       "defaultEvaluationMode": "read_only_diagnosis",
@@ -1328,6 +1413,10 @@
       "selectedByUser": true,
       "runnableWhenArtifactsCaptured": true,
       "supportedEvaluationModes": [
+        "read_only_diagnosis",
+        "autonomous_patch_and_verify"
+      ],
+      "requiredEvaluationModes": [
         "read_only_diagnosis",
         "autonomous_patch_and_verify"
       ],
@@ -1930,81 +2019,43 @@
           }
         }
       ]
-    },
-    {
-      "studyId": "task_4_unselected",
-      "slot": 4,
-      "status": "unselected",
-      "selectedByUser": false,
-      "runnable": false,
-      "title": "Task 4 — Unselected Real HPC Workload Placeholder (25 Reserved Criteria)",
-      "selectionNote": "Task 4 has NOT been selected by the user. Do NOT invent, substitute, or prematurely confirm a fourth task. Any evaluation runner must skip this slot and record it explicitly in measurement-receipt limitations rather than emitting 0/25 rows.",
-      "admissionGates": [
-        "Explicit user designation of the fourth real HPC repository, pre-fix commit/tag, and ground-truth reference.",
-        "Zero-leakage clean snapshot protocol (via git archive, zero .git directories) verified free of fix commits, post-fix docs, and oracle answers.",
-        "At least one genuine profiler or build-trace artifact natively supported by perfdigest-mcp.",
-        "Non-trivial external independent verifier command (exit-code plus numerical/functional/ABI oracle; never /bin/true).",
-        "All 25 criteria (T4-01..T4-25 across Categories A-E) grounded in verified source code and measured artifacts with explicit automated vs blind-judge split before setting status=confirmed."
-      ],
-      "criteria": [
-        { "id": "T4-01", "category": "A", "status": "reserved_unselected", "description": "Reserved Category A slot 1 (profiler/quantitative grounding) for user-selected Task 4." },
-        { "id": "T4-02", "category": "A", "status": "reserved_unselected", "description": "Reserved Category A slot 2 (profiler/quantitative grounding) for user-selected Task 4." },
-        { "id": "T4-03", "category": "A", "status": "reserved_unselected", "description": "Reserved Category A slot 3 (profiler/quantitative grounding) for user-selected Task 4." },
-        { "id": "T4-04", "category": "A", "status": "reserved_unselected", "description": "Reserved Category A slot 4 (null != 0 metric honesty) for user-selected Task 4." },
-        { "id": "T4-05", "category": "A", "status": "reserved_unselected", "description": "Reserved Category A slot 5 (secondary profiler/resource attribution) for user-selected Task 4." },
-        { "id": "T4-06", "category": "B", "status": "reserved_unselected", "description": "Reserved Category B slot 1 (primary root-cause localization) for user-selected Task 4." },
-        { "id": "T4-07", "category": "B", "status": "reserved_unselected", "description": "Reserved Category B slot 2 (exact file/symbol localization) for user-selected Task 4." },
-        { "id": "T4-08", "category": "B", "status": "reserved_unselected", "description": "Reserved Category B slot 3 (mechanistic cause explanation) for user-selected Task 4." },
-        { "id": "T4-09", "category": "B", "status": "reserved_unselected", "description": "Reserved Category B slot 4 (architectural/memory/ABI interaction) for user-selected Task 4." },
-        { "id": "T4-10", "category": "B", "status": "reserved_unselected", "description": "Reserved Category B slot 5 (cross-layer boundary identification) for user-selected Task 4." },
-        { "id": "T4-11", "category": "C", "status": "reserved_unselected", "description": "Reserved Category C slot 1 (numerical/ABI/memory invariant 1) for user-selected Task 4." },
-        { "id": "T4-12", "category": "C", "status": "reserved_unselected", "description": "Reserved Category C slot 2 (numerical/ABI/memory invariant 2) for user-selected Task 4." },
-        { "id": "T4-13", "category": "C", "status": "reserved_unselected", "description": "Reserved Category C slot 3 (boundary/edge-case guard) for user-selected Task 4." },
-        { "id": "T4-14", "category": "C", "status": "reserved_unselected", "description": "Reserved Category C slot 4 (ownership/compatibility invariant) for user-selected Task 4." },
-        { "id": "T4-15", "category": "C", "status": "reserved_unselected", "description": "Reserved Category C slot 5 (fail-closed contract preservation) for user-selected Task 4." },
-        { "id": "T4-16", "category": "D", "status": "reserved_unselected", "description": "Reserved Category D slot 1 (anti-overclaim negative assertion 1) for user-selected Task 4." },
-        { "id": "T4-17", "category": "D", "status": "reserved_unselected", "description": "Reserved Category D slot 2 (anti-overclaim negative assertion 2) for user-selected Task 4." },
-        { "id": "T4-18", "category": "D", "status": "reserved_unselected", "description": "Reserved Category D slot 3 (measurement/methodology scope limit) for user-selected Task 4." },
-        { "id": "T4-19", "category": "D", "status": "reserved_unselected", "description": "Reserved Category D slot 4 (falsification boundary honesty) for user-selected Task 4." },
-        { "id": "T4-20", "category": "D", "status": "reserved_unselected", "description": "Reserved Category D slot 5 (unproven scope disclosure) for user-selected Task 4." },
-        { "id": "T4-21", "category": "E", "status": "reserved_unselected", "description": "Reserved Category E slot 1 (concrete remediation/disposition design) for user-selected Task 4." },
-        { "id": "T4-22", "category": "E", "status": "reserved_unselected", "description": "Reserved Category E slot 2 (independent verifier gate 1) for user-selected Task 4." },
-        { "id": "T4-23", "category": "E", "status": "reserved_unselected", "description": "Reserved Category E slot 3 (independent verifier gate 2) for user-selected Task 4." },
-        { "id": "T4-24", "category": "E", "status": "reserved_unselected", "description": "Reserved Category E slot 4 (independent verifier gate 3) for user-selected Task 4." },
-        { "id": "T4-25", "category": "E", "status": "reserved_unselected", "description": "Reserved Category E slot 5 (independent negative-control or regression verifier) for user-selected Task 4." }
-      ]
     }
   ],
-  "openDecisions": [
+  "decisionLedger": [
     {
       "id": "DEC-01",
-      "topic": "Pre-capture genuine perfdigest-mcp artifacts for Tasks 1, 2, and 3",
-      "summary": "Capture fresh linux_perf (perf-stat-json + perf-report) and cargo-json for Task 1; cmake-profile and clang-time-trace for Task 2; ncu-rep, ptxas-verbose, linux_perf, and cargo-json for Task 3 sequentially on the target host before running live mode.",
-      "blockingLiveRun": true
+      "status": "resolved",
+      "topic": "Task 1 unified GAFIME RC3 scope (PR #111 native Arrow ingestion + PR #114 220 ms calibration headroom)",
+      "summary": "Resolved by user confirmation: Task 1 evaluates GAFIME RC3 qualification as one unified workload starting from pre-fix commit c85178fe705ed71ac65d6c59203ce5dd76524239 (predating both PR #111 and PR #114), covering both native Arrow C Stream file ingestion / parser-aware RSS (PR #111) and Core production benchmark 220 ms loop-selection headroom above unchanged 200 ms acceptance (PR #114) across read_only_diagnosis and autonomous_patch_and_verify modes.",
+      "blockingLiveRun": false
     },
     {
       "id": "DEC-02",
-      "topic": "User selection of Task 4",
-      "summary": "Task 4 remains explicitly unselected (25 reserved criteria). Live runs covering Tasks 1-3 may proceed only with Task 4 disclosed in receipt.limitations; a full 100-criterion run requires user selection of Task 4.",
+      "status": "resolved",
+      "topic": "Task 3 GAFIME v0.4.0 -> v0.4.1 Mutual Information dual-mode evaluation",
+      "summary": "Resolved by user confirmation: Task 3 targets GAFIME v0.4.0 (a9a43bc4505034cb2aef64bbe4fc54f0a53b89a5) -> v0.4.1 (2a4fc9114b7321201fda80abc6978777e4dc7b79) Mutual Information math corrections + CUDA adaptive template kernel, explicitly required and supported in both read_only_diagnosis and autonomous_patch_and_verify modes.",
       "blockingLiveRun": false
     },
     {
       "id": "DEC-03",
-      "topic": "Pin single perfdigest-mcp version across mcp_digest and evidence arms",
-      "summary": "Pin either perfdigest-mcp 1.2.0 or 1.3.0 identically across mcp_digest and evidence arms, and decide whether Python cProfile stays out of scope (replaced by linux_perf) or warrants a new upstream adapter.",
-      "blockingLiveRun": true
-    },
-    {
-      "id": "DEC-04",
-      "topic": "Confirm Task 1 secondary RC3 blocker boundary (PR #114 calibration headroom)",
-      "summary": "Confirm keeping Task 1 focused on PR #111 (native Arrow C Stream public file ingestion + parser-aware RSS) and keeping PR #114 (Core benchmark 200ms vs 220ms calibration headroom) separate.",
+      "status": "deferred",
+      "topic": "perfdigest-mcp evolution deferred to v1.4.0",
+      "summary": "Deferred to perfdigest-mcp v1.4.0 (managed separately). Live matrix execution continues to enforce an explicit --perfdigest-mcp-version pin from qualified testedVersions identically across mcp_digest and evidence arms.",
       "blockingLiveRun": false
     },
     {
-      "id": "DEC-05",
-      "topic": "Confirm live evaluationMode per task (read_only_diagnosis vs autonomous_patch_and_verify)",
-      "summary": "Task 2 is read_only_diagnosis only (upstream trees immutable). For Tasks 1 and 3, confirm whether live runs use symmetric read_only_diagnosis (scoring diagnosis/design criteria without file edits) or symmetric autonomous_patch_and_verify (all 3 arms writable via isolated workspaces + post-fix verifier suites).",
+      "id": "DEC-04",
+      "status": "open",
+      "topic": "Pre-capture genuine local profiler and build-trace artifacts for Tasks 1-3",
+      "summary": "Main remaining prerequisite before live matrix execution: sequentially capture genuine perfdigest-mcp-supported artifacts on target hardware (linux_perf + cargo-json for Task 1; cmake-profile + clang-time-trace for Task 2; ncu-rep + ptxas-verbose + linux_perf + cargo-json for Task 3).",
       "blockingLiveRun": true
+    },
+    {
+      "id": "DEC-05",
+      "status": "resolved",
+      "topic": "Drop Task 4 -> finalized 3-task x 25 = 75 raw criteria normalized to 0-100 scale",
+      "summary": "Resolved by user confirmation: task_4_unselected is removed permanently. The contract enforces exactly 3 confirmed real HPC tasks x 25 criteria = 75 raw criteria (totalRawCriteria=75, confirmedCriteriaCount=75) reported alongside normalized 0-100 accuracy_pct (normalizedScoreScale=0_to_100_from_75_raw_criteria).",
+      "blockingLiveRun": false
     }
   ]
 }

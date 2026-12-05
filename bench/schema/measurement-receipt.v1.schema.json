@@ -52,6 +52,10 @@
         "pattern": "^[^/\\\\]+(?:\\/[^/\\\\]+)*\\.md$"
       }
     },
+    "normalizedScoreScale": {
+      "type": "string",
+      "minLength": 1
+    },
     "sampleSize": {
       "type": "object",
       "properties": {

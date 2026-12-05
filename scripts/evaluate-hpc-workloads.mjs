@@ -3,8 +3,9 @@
  * Production-representative HPC Evaluation Harness Scaffolding (`perfdigest.hpc-eval-contract.v1`).
  *
  * - Single-source-of-truth contract validation via `bench/schema/hpc-contract-validator.mjs`
- *   (fails closed on broken 100-criterion accounting, oracle leakage in prompts/outputSchema/
- *   neutralMetricKeys, hidden unexposed automated fields, no-op verifiers, or local user paths).
+ *   (fails closed on broken 75-criterion accounting across 3 confirmed HPC tasks, oracle leakage
+ *   in prompts/outputSchema/neutralMetricKeys, hidden unexposed automated fields, no-op verifiers,
+ *   or local user paths).
  * - Preserves all 3 primary comparison arms (`raw`, `mcp_digest`, `evidence`) and maps the 5
  *   stratified delivery strategies to canonical `EvidenceDelivery` vocabulary
  *   (`in_execution_async_input`, `in_execution_tool_delivery`, `single_turn_with_evidence`,
@@ -12,8 +13,10 @@
  * - Enforces symmetric workspace policies (`read_only_diagnosis` vs `autonomous_patch_and_verify`)
  *   and distinguishes `deterministic_automated` (`automated: true`) criteria from
  *   `blind_rubric_judge` (`automated: false`, never faking automated passes).
- * - Automatically skips `status: "unselected"` task slots (Task 4) and discloses them in
- *   `receipt.limitations` rather than emitting fabricated `0/25` cells.
+ * - Reports exact raw counts (`checks_passed` / `total_checks` out of up to 25 per task / 75
+ *   aggregate) alongside normalized 0-100 scores (`accuracy_pct`) with explicit
+ *   `normalizedScoreScale: "0_to_100_from_75_raw_criteria"` metadata in trace and receipt.
+ * - Fails closed if any task is malformed, missing criteria, or unknown.
  * - Defaults to `--mode contract_fixture` using strictly ARM-NEUTRAL synthetic fixture data
  *   (zero baked-in penalty against `raw`, zero LLM/API calls, explicitly labeled
  *   `contract_fixture`, NEVER production HPC results).
@@ -41,7 +44,8 @@ export { validateHpcContractDocument };
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_CONTRACT_PATH = join(ROOT_DIR, 'bench', 'hpc-eval-contract.json');
 const DEFAULT_OUTPUT_REL_DIR = 'work/bench-results/hpc-eval-fixture';
-const RUNNER_VERSION = 'hpc-eval-harness.v1.1.0';
+const RUNNER_VERSION = 'hpc-eval-harness.v1.2.0';
+export const NORMALIZED_SCORE_SCALE = '0_to_100_from_75_raw_criteria';
 
 export const PRIMARY_ARMS = /** @type {const} */ (['raw', 'mcp_digest', 'evidence']);
 export const DELIVERY_STRATEGIES = /** @type {const} */ ([
@@ -378,8 +382,19 @@ export function evaluateCriteriaSubmission(
   verifierReceipts = {},
   options = {},
 ) {
+  if (!task || typeof task !== 'object') {
+    throw new Error('Refusing to grade missing or malformed task object');
+  }
   if (task.status !== 'confirmed') {
-    throw new Error(`Refusing to grade unselected task "${task.studyId}" (status=${task.status})`);
+    throw new Error(`Refusing to grade non-confirmed task "${String(task.studyId ?? 'unknown')}" (status=${String(task.status)})`);
+  }
+  if (!Array.isArray(task.criteria) || task.criteria.length !== 25) {
+    throw new Error(
+      `Refusing to grade malformed task "${String(task.studyId ?? 'unknown')}": expected exactly 25 criteria, got ${Array.isArray(task.criteria) ? task.criteria.length : 'none'}`,
+    );
+  }
+  if (!Array.isArray(task.supportedEvaluationModes) || task.supportedEvaluationModes.length === 0) {
+    throw new Error(`Refusing to grade malformed task "${String(task.studyId ?? 'unknown')}": missing supportedEvaluationModes`);
   }
   const evaluationMode = options.evaluationMode || task.defaultEvaluationMode;
   if (!task.supportedEvaluationModes.includes(evaluationMode)) {
@@ -407,6 +422,7 @@ export function evaluateCriteriaSubmission(
     studyId: task.studyId,
     evaluationMode,
     contractTotalCriteria: task.criteria.length,
+    normalizedScoreScale: NORMALIZED_SCORE_SCALE,
     applicableCriteriaCount: applicableResults.length,
     gradedCriteriaCount: gradedResults.length,
     pendingBlindJudgeCount: pendingJudgeResults.length,
@@ -430,23 +446,35 @@ export function evaluateCriteriaSubmission(
  * Verifies:
  *  1. Explicit `--confirm-live` authorization
  *  2. Pinned qualified `--perfdigest-mcp-version`
- *  3. Clean `git archive` snapshots with:
+ *  3. All requested task IDs exist in the contract and are valid confirmed 25-criterion tasks
+ *  4. Clean `git archive` snapshots with:
  *     - matching `preFixSha`
  *     - verified cryptographic `snapshotTreeSha256` computed over the actual snapshot tree
  *     - zero symlinks
  *     - recursive scan rejecting ANY nested `.git` directory/file or `excludedLeakPaths` entry
- *  4. Genuine pre-captured primary profiler artifacts with verified format, non-empty regular file,
+ *  5. Genuine pre-captured primary profiler artifacts with verified format, non-empty regular file,
  *     and matching 64-char SHA-256 digest on disk.
  */
 export async function validateLivePreflight(contract, options = {}) {
   const violations = [];
+  const contractTaskMap = new Map((contract.tasks || []).map((t) => [t.studyId, t]));
   const selectedIds = options.taskIds ? new Set(options.taskIds) : null;
-  const confirmedTasks = contract.tasks.filter(
-    (t) => t.status === 'confirmed' && (!selectedIds || selectedIds.has(t.studyId)),
-  );
-  const unselectedTasks = contract.tasks.filter(
-    (t) => t.status === 'unselected' && (!selectedIds || selectedIds.has(t.studyId)),
-  );
+  if (selectedIds) {
+    for (const id of selectedIds) {
+      if (!contractTaskMap.has(id)) {
+        violations.push(`unknown_task_id:${id}`);
+      }
+    }
+  }
+  const confirmedTasks = [];
+  for (const t of contract.tasks || []) {
+    if (selectedIds && !selectedIds.has(t.studyId)) continue;
+    if (t.status !== 'confirmed' || !Array.isArray(t.criteria) || t.criteria.length !== 25) {
+      violations.push(`malformed_task:${String(t.studyId ?? 'unknown')}`);
+      continue;
+    }
+    confirmedTasks.push(t);
+  }
 
   if (options.confirmLive !== true) {
     violations.push('live_confirmation_missing: pass --confirm-live explicitly to authorize live model execution');
@@ -580,7 +608,6 @@ export async function validateLivePreflight(contract, options = {}) {
     ok: violations.length === 0,
     violations,
     confirmedStudyIds: confirmedTasks.map((t) => t.studyId),
-    skippedUnselectedStudyIds: unselectedTasks.map((t) => t.studyId),
   };
 }
 
@@ -615,21 +642,34 @@ function buildArmNeutralFixtureInputs(task) {
           wall_slowdown_ratio: 22.8,
           peak_rss_excess_mib: 410.0,
           perf_report_duration_us: null,
+          calibration_preflight_threshold_ms: 200,
         },
         top_profiler_units: ['_coerce_row_major_f32_for_cache', '_append_numeric'],
-        localized_files: ['python/gafime/v1_adapter.py', 'crates/gafime-py'],
+        localized_files: [
+          'python/gafime/v1_adapter.py',
+          'crates/gafime-py',
+          'tests/release_measure/core_precision_production_benchmark.rs',
+        ],
         localized_symbols: [
           'iter_rows',
           '_coerce_row_major_f32_for_cache',
           '_append_numeric',
           '_finite_for_precision',
           'normalize_precision',
+          'loop_count_for_calibration_target',
+          'calibrate',
         ],
         cited_commits_and_refs: ['c85178fe705ed71ac65d6c59203ce5dd76524239'],
-        root_cause_summary: 'Arm-neutral contract fixture summary for GAFIME RC3 ingestion.',
-        invariants_and_boundaries: ['Pre-narrowing f32::MAX check', 'fp64 precision preserved', 'Arrow C Stream FFI release'],
-        scope_limitations: ['Bounded to tested matrix; not zero-copy resident Arrow.'],
-        remediation_proposal: 'Separate native Arrow C Stream acquisition from execution.',
+        root_cause_summary: 'Arm-neutral contract fixture summary for unified GAFIME RC3 ingestion and Core calibration headroom.',
+        invariants_and_boundaries: [
+          'Pre-narrowing f32::MAX check and fp64 precision preserved',
+          'Arrow C Stream FFI release and literal column projection preserved',
+          '200 ms calibration acceptance, 100 ms raw floor, 4 refinements, and fail-closed loop cap preserved',
+        ],
+        scope_limitations: [
+          'Bounded to tested matrix; not zero-copy resident Arrow; selection headroom is a linear tolerance margin, not a universal convergence guarantee.',
+        ],
+        remediation_proposal: 'Separate native Arrow C Stream acquisition with capped parser-aware RSS budget and decouple Core calibration loop-selection headroom above unchanged 200 ms acceptance.',
         patch_applied: true,
         verification_notes: 'Arm-neutral synthetic contract fixture verification.',
       },
@@ -738,17 +778,30 @@ export async function runHpcEvaluation(options = {}) {
     }
   }
 
-  const requestedTaskIds = options.taskIds && options.taskIds.length > 0 ? new Set(options.taskIds) : null;
+  const contractTaskMap = new Map(contract.tasks.map((t) => [t.studyId, t]));
+  const requestedTaskIds = options.taskIds && options.taskIds.length > 0 ? options.taskIds : null;
+  if (requestedTaskIds) {
+    const unknownIds = requestedTaskIds.filter((id) => !contractTaskMap.has(id));
+    if (unknownIds.length > 0) {
+      throw new Error(`Unknown task studyId(s) not present in contract: ${unknownIds.join(', ')}`);
+    }
+  }
+  const requestedSet = requestedTaskIds ? new Set(requestedTaskIds) : null;
   const confirmedTasks = contract.tasks.filter(
-    (t) => t.status === 'confirmed' && (!requestedTaskIds || requestedTaskIds.has(t.studyId)),
-  );
-  const skippedUnselectedTasks = contract.tasks.filter(
-    (t) => t.status === 'unselected' && (!requestedTaskIds || requestedTaskIds.has(t.studyId)),
+    (t) => !requestedSet || requestedSet.has(t.studyId),
   );
 
-  if (confirmedTasks.length === 0) {
-    throw new Error('No confirmed runnable tasks selected (all selected tasks are unselected or unknown).');
+  for (const task of confirmedTasks) {
+    if (task.status !== 'confirmed' || !Array.isArray(task.criteria) || task.criteria.length !== 25) {
+      throw new Error(`Refusing to run malformed task "${String(task.studyId ?? 'unknown')}": must be confirmed with exactly 25 criteria`);
+    }
   }
+
+  if (confirmedTasks.length === 0) {
+    throw new Error('No confirmed runnable tasks selected.');
+  }
+
+  const normalizedScoreScale = contract.criteriaBudget.normalizedScoreScale;
 
   if (mode === 'live') {
     const preflight = await validateLivePreflight(contract, {
@@ -998,6 +1051,8 @@ export async function runHpcEvaluation(options = {}) {
         agent_output_tokens: NEUTRAL_AGENT_OUTPUT_TOKENS,
         checks_passed: grading.checksPassed,
         total_checks: grading.totalChecks,
+        accuracy_pct: grading.accuracyPct,
+        normalized_score_scale: normalizedScoreScale,
         contract_total_criteria: grading.contractTotalCriteria,
         graded_criteria_count: grading.gradedCriteriaCount,
         pending_blind_judge_count: grading.pendingBlindJudgeCount,
@@ -1089,6 +1144,7 @@ export async function runHpcEvaluation(options = {}) {
       checks_passed: passed,
       total_checks: total,
       accuracy_pct: roundNum((passed / total) * 100, 2),
+      normalized_score_scale: normalizedScoreScale,
       mean_e2e_wall_ms: roundNum(computeMean(group.map((r) => Number(r.e2e_wall_ms))), 2),
       mean_parallel_overlap_ms: roundNum(computeMean(group.map((r) => Number(r.parallel_overlap_ms))), 2),
     });
@@ -1120,6 +1176,10 @@ export async function runHpcEvaluation(options = {}) {
       executionMode: 'contract_fixture',
       liveBaselineParityVerified: false,
       contractFixtureArmNeutralityVerified: fixtureArmNeutralityVerified,
+      totalRawCriteria: contract.criteriaBudget.totalRawCriteria,
+      confirmedCriteriaCount: contract.criteriaBudget.confirmedCriteriaCount,
+      normalizedScoreRange: contract.criteriaBudget.normalizedScoreRange,
+      normalizedScoreScale,
       note: 'measurement-receipt.v1 schema mandates baselineParityVerified=true; in contract_fixture mode that attests solely to programmatic prompt/rubric/arm-neutrality fixture parity, NOT live LLM execution parity.',
     },
     summaryByModelAndArm: [
@@ -1133,13 +1193,8 @@ export async function runHpcEvaluation(options = {}) {
   const limitations = [
     'CONTRACT_FIXTURE_ONLY: Executed in deterministic --mode contract_fixture with strictly arm-neutral synthetic values, zero live LLM calls, zero live profiler captures, and zero paid API usage; NOT production HPC benchmark performance proof.',
     'LIVE_BASELINE_PARITY_UNVERIFIED: measurement-receipt.v1 requires baselineParityVerified=true; in contract_fixture mode this attests only to contract-level prompt/rubric/arm-neutrality fixture parity (liveBaselineParityVerified=false in source trace).',
-    `Evaluated ${confirmedTasks.length} confirmed HPC task slots (${confirmedTasks.map((t) => t.studyId).join(', ')}) covering ${confirmedTasks.length * 25}/100 contract criteria across primary arms [${selectedArms.join(', ')}] and canonical EvidenceDelivery modes [${selectedDeliveryModes.map((d) => EVIDENCE_DELIVERY_VOCABULARY[d]).join(', ')}].`,
+    `Evaluated ${confirmedTasks.length} confirmed HPC task slots (${confirmedTasks.map((t) => t.studyId).join(', ')}) covering ${confirmedTasks.length * 25}/${contract.criteriaBudget.totalRawCriteria} raw contract criteria (normalized 0-100 accuracy_pct via normalizedScoreScale=${normalizedScoreScale}) across primary arms [${selectedArms.join(', ')}] and canonical EvidenceDelivery modes [${selectedDeliveryModes.map((d) => EVIDENCE_DELIVERY_VOCABULARY[d]).join(', ')}].`,
   ];
-  for (const skipped of skippedUnselectedTasks) {
-    limitations.push(
-      `Skipped unselected task slot ${skipped.slot} ("${skipped.studyId}", 25 reserved criteria): Task 4 has not yet been selected by the user; no 0/25 placeholder rows were emitted.`,
-    );
-  }
 
   const receipt = {
     schema: 'perfdigest.benchmark.measurement-receipt.v1',
@@ -1151,6 +1206,7 @@ export async function runHpcEvaluation(options = {}) {
     cellsCsvRef,
     summaryCsvRef,
     sourceTraceRef,
+    normalizedScoreScale,
     sampleSize: {
       totalCells: cellRows.length,
       completeCells: cellRows.filter((r) => r.status === 'complete').length,
@@ -1199,7 +1255,10 @@ export async function runHpcEvaluation(options = {}) {
     runId,
     contractSha256,
     confirmedStudyIds: confirmedTasks.map((t) => t.studyId),
-    skippedUnselectedStudyIds: skippedUnselectedTasks.map((t) => t.studyId),
+    totalRawCriteria: contract.criteriaBudget.totalRawCriteria,
+    confirmedCriteriaCount: contract.criteriaBudget.confirmedCriteriaCount,
+    normalizedScoreRange: contract.criteriaBudget.normalizedScoreRange,
+    normalizedScoreScale,
     receiptRelPath,
     cellsCsvRef,
     summaryCsvRef,
@@ -1265,7 +1324,7 @@ if (isMain) {
     }
     const result = await runHpcEvaluation(opts);
     console.log(
-      `ok   [hpc-eval] mode=${result.mode} tasks=${result.confirmedStudyIds.join(',')} skipped=${result.skippedUnselectedStudyIds.join(',') || 'none'} cells=${result.totalCells} receipt=${result.receiptRelPath}`,
+      `ok   [hpc-eval] mode=${result.mode} tasks=${result.confirmedStudyIds.join(',')} rawCriteria=${result.totalRawCriteria} scale=${result.normalizedScoreScale} cells=${result.totalCells} receipt=${result.receiptRelPath}`,
     );
   } catch (err) {
     console.error(`FAIL [hpc-eval] ${err instanceof Error ? err.message : String(err)}`);
